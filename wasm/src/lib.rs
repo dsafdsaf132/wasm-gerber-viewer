@@ -1388,10 +1388,10 @@ impl GerberProcessor {
     pub fn render_composite_selection(
         &mut self,
         composite_id: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<String, JsValue> {
         self.renderer
             .as_mut()
@@ -1412,10 +1412,10 @@ impl GerberProcessor {
         composite_id: u32,
         x: i32,
         y: i32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<i32, JsValue> {
         self.renderer
             .as_mut()
@@ -1436,10 +1436,10 @@ impl GerberProcessor {
         &mut self,
         composite_id: u32,
         selected_code: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<String, JsValue> {
         let rendered = self
             .renderer
@@ -1667,10 +1667,10 @@ impl GerberProcessor {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<String, JsValue> {
         if let Some(renderer) = &mut self.renderer {
@@ -1697,10 +1697,10 @@ impl GerberProcessor {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<String, JsValue> {
@@ -1729,10 +1729,10 @@ impl GerberProcessor {
         active_layer_ids: &[u32],
         color_data: &[f32],
         blend_modes: &[u8],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<String, JsValue> {
@@ -1789,10 +1789,10 @@ impl GerberProcessor {
         &mut self,
         layer_id: u32,
         feature_id: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<String, JsValue> {
         if !self.interaction_enabled {
             return Ok("highlight_skipped".to_string());
@@ -1837,10 +1837,10 @@ impl GerberProcessor {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<Vec<u8>, JsValue> {
@@ -1868,10 +1868,10 @@ impl GerberProcessor {
         active_layer_ids: &[u32],
         color_data: &[f32],
         blend_modes: &[u8],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<Vec<u8>, JsValue> {
@@ -1910,10 +1910,10 @@ impl GerberProcessor {
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<String, JsValue> {
         if let Some(renderer) = &mut self.renderer {
@@ -1952,10 +1952,10 @@ impl GerberProcessor {
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<String, JsValue> {
         if let Some(renderer) = &mut self.renderer {

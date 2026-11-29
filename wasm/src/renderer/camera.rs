@@ -1,9 +1,9 @@
 /// Camera transformation for viewport control
 pub struct Camera {
-    pub zoom_x: f32,
-    pub zoom_y: f32,
-    pub offset_x: f32,
-    pub offset_y: f32,
+    pub zoom_x: f64,
+    pub zoom_y: f64,
+    pub offset_x: f64,
+    pub offset_y: f64,
 }
 
 impl Camera {
@@ -24,10 +24,10 @@ impl Camera {
     /// * `canvas_height` - Canvas height in pixels
     ///
     /// # Returns
-    /// A 3x3 transformation matrix as [f32; 9]
-    pub fn get_transform_matrix(&self, canvas_width: u32, canvas_height: u32) -> [f32; 9] {
-        let width = canvas_width.max(1) as f32;
-        let height = canvas_height.max(1) as f32;
+    /// A 3x3 transformation matrix as [f64; 9]
+    pub fn get_transform_matrix(&self, canvas_width: u32, canvas_height: u32) -> [f64; 9] {
+        let width = canvas_width.max(1) as f64;
+        let height = canvas_height.max(1) as f64;
         let aspect = width / height;
 
         let (scale_x, scale_y) = if aspect > 1.0 {
@@ -72,19 +72,19 @@ impl Camera {
 
 /// Compute RTE (Relative-To-Eye) transformation matrix and eye coordinates in nanometers.
 #[cfg(test)]
-pub fn compute_rte_transform_and_eye(transform: &[f32; 9]) -> ([f32; 9], [i32; 2]) {
+pub fn compute_rte_transform_and_eye(transform: &[f64; 9]) -> ([f32; 9], [i32; 2]) {
     compute_rte_transform_and_eye_for_origin(transform, [0, 0])
 }
 
 /// Compute RTE transformation matrix and eye coordinates relative to `origin_nm`.
 pub fn compute_rte_transform_and_eye_for_origin(
-    transform: &[f32; 9],
+    transform: &[f64; 9],
     origin_nm: [i64; 2],
 ) -> ([f32; 9], [i32; 2]) {
-    let scale_x = transform[0] as f64;
-    let scale_y = transform[4] as f64;
-    let offset_x = transform[6] as f64;
-    let offset_y = transform[7] as f64;
+    let scale_x = transform[0];
+    let scale_y = transform[4];
+    let offset_x = transform[6];
+    let offset_y = transform[7];
 
     let eye_x_nm_abs = if scale_x.abs() > 1e-12 {
         ((-offset_x / scale_x) * 1_000_000.0).round() as i64
@@ -106,9 +106,17 @@ pub fn compute_rte_transform_and_eye_for_origin(
     let offset_x_rte = (offset_x + scale_x * actual_eye_x_mm) as f32;
     let offset_y_rte = (offset_y + scale_y * actual_eye_y_mm) as f32;
 
-    let mut rte_transform = *transform;
-    rte_transform[6] = offset_x_rte;
-    rte_transform[7] = offset_y_rte;
+    let rte_transform = [
+        scale_x as f32,
+        transform[1] as f32,
+        transform[2] as f32,
+        transform[3] as f32,
+        scale_y as f32,
+        transform[5] as f32,
+        offset_x_rte,
+        offset_y_rte,
+        transform[8] as f32,
+    ];
 
     (rte_transform, [eye_x_rel, eye_y_rel])
 }

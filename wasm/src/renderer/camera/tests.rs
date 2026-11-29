@@ -28,12 +28,12 @@ fn transform_matrix_handles_zero_canvas_dimensions() {
 #[test]
 fn rte_transform_matches_standard_transform_with_extreme_precision() {
     // Simulate camera centered at a large coordinate on Zaius board (e.g. 350.5 mm, 280.25 mm)
-    let world_x = 350.5_f32;
-    let world_y = 280.25_f32;
-    let world_x_nm = (world_x as f64 * 1_000_000.0).round() as i32;
-    let world_y_nm = (world_y as f64 * 1_000_000.0).round() as i32;
+    let world_x = 350.5_f64;
+    let world_y = 280.25_f64;
+    let world_x_nm = (world_x * 1_000_000.0).round() as i32;
+    let world_y_nm = (world_y * 1_000_000.0).round() as i32;
 
-    let zoom = 50.0_f32; // zoomed in
+    let zoom = 50.0_f64; // zoomed in
     let camera = Camera {
         zoom_x: zoom,
         zoom_y: zoom,
@@ -58,8 +58,8 @@ fn rte_transform_matches_standard_transform_with_extreme_precision() {
     let test_y_mm = (test_y_nm as f64 * 1e-6) as f32;
 
     // Standard clip position
-    let clip_x = transform[0] * test_x_mm + transform[6];
-    let clip_y = transform[4] * test_y_mm + transform[7];
+    let clip_x = (transform[0] * test_x_mm as f64 + transform[6]) as f32;
+    let clip_y = (transform[4] * test_y_mm as f64 + transform[7]) as f32;
 
     // RTE clip position: (pos_nm - eye_nm) * 1e-6 in shader
     let rel_x = ((test_x_nm - eye_nm[0]) as f64 * 1e-6) as f32;
@@ -87,7 +87,7 @@ fn rte_transform_matches_standard_transform_with_extreme_precision() {
 fn rte_transform_for_origin_handles_large_world_offset() {
     // Small board located at X = 5000 mm (beyond i32::MAX nm = 2147.48 mm)
     let origin_nm = [5_000_000_000_i64, -3_000_000_000_i64];
-    let zoom = 50.0_f32;
+    let zoom = 50.0_f64;
     let camera = Camera {
         zoom_x: zoom,
         zoom_y: zoom,
@@ -103,4 +103,37 @@ fn rte_transform_for_origin_handles_large_world_offset() {
     assert!(eye_rel[1].abs() <= 1_000_000);
     assert!(rte_transform[6].abs() < 1.0);
     assert!(rte_transform[7].abs() < 1.0);
+}
+
+#[test]
+fn rte_transform_for_origin_preserves_subnanometer_camera_precision_at_tens_of_meters() {
+    // Board placed 50 m (50,000 mm) and 100 m (-100,000 mm) from origin,
+    // viewed at 1000x zoom. In f32, offset_x = -50,000,000.0 would quantize
+    // by 4.0 NDC units (~2x full screen width); f64 cancels to ~0.
+    let origin_nm = [50_000_000_000_i64, -100_000_000_000_i64];
+    let zoom = 1000.0_f64;
+    let target_x_mm = 50_000.123_456_f64;
+    let target_y_mm = -100_000.654_321_f64;
+    let camera = Camera {
+        zoom_x: zoom,
+        zoom_y: zoom,
+        offset_x: -target_x_mm * zoom,
+        offset_y: -target_y_mm * zoom,
+    };
+
+    let transform = camera.get_transform_matrix(1920, 1080);
+    let (rte_transform, eye_rel) = compute_rte_transform_and_eye_for_origin(&transform, origin_nm);
+
+    assert_eq!(eye_rel, [123_456, -654_321]);
+    // Residual RTE offset should be practically zero (< 1e-6 NDC)
+    assert!(
+        rte_transform[6].abs() < 1e-6,
+        "unexpected X residual: {}",
+        rte_transform[6]
+    );
+    assert!(
+        rte_transform[7].abs() < 1e-6,
+        "unexpected Y residual: {}",
+        rte_transform[7]
+    );
 }

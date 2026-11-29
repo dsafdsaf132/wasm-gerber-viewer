@@ -85,7 +85,7 @@ pub struct LayerMetadata {
     buffer_caches: Vec<BufferCache>, // Buffer cache per polarity sublayer
     boundary: Boundary,              // Combined boundary
     fbo_dirty: bool,
-    fbo_transform: Option<[f32; 9]>,
+    fbo_transform: Option<[f64; 9]>,
     fbo_generation: u64,
     inner_outline_pixels: f32,
     inner_outline_world: f32,
@@ -328,7 +328,7 @@ pub struct Renderer {
     highlight_buffer: Option<WebGlBuffer>,
     highlight_vertex_array: Option<WebGlVertexArrayObject>,
     membership_scratch: Option<Fbo>,
-    membership_scratch_owner: Option<(usize, [f32; 9])>,
+    membership_scratch_owner: Option<(usize, [f64; 9])>,
     active_composite_scratch: HashSet<usize>,
     render_scratch_growth_count: u64,
     selection_composite_id: Option<usize>,
@@ -337,7 +337,7 @@ pub struct Renderer {
 
 struct CompositeAreaScanState {
     composite_id: usize,
-    transform: [f32; 9],
+    transform: [f64; 9],
     width: u32,
     height: u32,
     next_row: u32,
@@ -4987,6 +4987,13 @@ impl Renderer {
         Ok(())
     }
 
+    fn validate_finite_f64(label: &str, value: f64) -> Result<(), JsValue> {
+        if !value.is_finite() {
+            return Err(JsValue::from_str(&format!("{} is not finite", label)));
+        }
+        Ok(())
+    }
+
     fn validate_path_sector_stride_marker(path_regions: &JsValue) -> Result<(), JsValue> {
         let stride = Self::js_usize_property(path_regions, "sectorVertexStride")?;
         if stride != PATH_SECTOR_VERTEX_FLOATS {
@@ -6105,7 +6112,7 @@ impl Renderer {
     fn ensure_mask_source_rendered(
         &mut self,
         source: ResolvedMaskSource,
-        transform: [f32; 9],
+        transform: [f64; 9],
         width: u32,
         height: u32,
         width_i32: i32,
@@ -6181,7 +6188,7 @@ impl Renderer {
     }
 
     /// Update camera state
-    fn update_camera(&mut self, zoom_x: f32, zoom_y: f32, offset_x: f32, offset_y: f32) {
+    fn update_camera(&mut self, zoom_x: f64, zoom_y: f64, offset_x: f64, offset_y: f64) {
         self.camera.zoom_x = zoom_x;
         self.camera.zoom_y = zoom_y;
         self.camera.offset_x = offset_x;
@@ -6191,10 +6198,10 @@ impl Renderer {
     fn validate_render_inputs(
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<(), JsValue> {
         let required_color_len = active_layer_ids
@@ -6209,13 +6216,13 @@ impl Renderer {
             )));
         }
 
-        Self::validate_finite_value("zoom_x", zoom_x)?;
-        Self::validate_finite_value("zoom_y", zoom_y)?;
-        Self::validate_finite_value("offset_x", offset_x)?;
-        Self::validate_finite_value("offset_y", offset_y)?;
+        Self::validate_finite_f64("zoom_x", zoom_x)?;
+        Self::validate_finite_f64("zoom_y", zoom_y)?;
+        Self::validate_finite_f64("offset_x", offset_x)?;
+        Self::validate_finite_f64("offset_y", offset_y)?;
         Self::validate_finite_value("alpha", alpha)?;
 
-        if zoom_x.abs() <= f32::EPSILON || zoom_y.abs() <= f32::EPSILON {
+        if zoom_x.abs() <= f64::EPSILON || zoom_y.abs() <= f64::EPSILON {
             return Err(JsValue::from_str("Camera zoom must be non-zero"));
         }
 
@@ -6456,7 +6463,7 @@ impl Renderer {
     fn apply_highlight_batches_to_mask(
         &self,
         batches: &[HighlightBatch],
-        raw_transform: &[f32; 9],
+        raw_transform: &[f64; 9],
         stencil_program: &ShaderProgram,
     ) -> Result<(), JsValue> {
         if batches.is_empty() {
@@ -6491,7 +6498,7 @@ impl Renderer {
     fn apply_coverage_batches_to_highlight_mask(
         &self,
         batches: &[HighlightBatch],
-        raw_transform: &[f32; 9],
+        raw_transform: &[f64; 9],
         stencil_program: &ShaderProgram,
     ) -> Result<(), JsValue> {
         if batches.is_empty() {
@@ -6601,7 +6608,7 @@ impl Renderer {
         &mut self,
         layer_id: usize,
         path_region_ref: PathRegionRef,
-        raw_transform: &[f32; 9],
+        raw_transform: &[f64; 9],
         set_mask: bool,
     ) -> Result<(), JsValue> {
         self.ensure_layer_path_region_gpu_cache(layer_id, path_region_ref.sublayer_idx as usize)?;
@@ -6766,15 +6773,15 @@ impl Renderer {
         layer_id: usize,
         feature: &InteractionFeature,
         clear_features: &[&InteractionFeature],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<(), JsValue> {
-        Self::validate_finite_value("highlight zoom_x", zoom_x)?;
-        Self::validate_finite_value("highlight zoom_y", zoom_y)?;
-        Self::validate_finite_value("highlight offset_x", offset_x)?;
-        Self::validate_finite_value("highlight offset_y", offset_y)?;
+        Self::validate_finite_f64("highlight zoom_x", zoom_x)?;
+        Self::validate_finite_f64("highlight zoom_y", zoom_y)?;
+        Self::validate_finite_f64("highlight offset_x", offset_x)?;
+        Self::validate_finite_f64("highlight offset_y", offset_y)?;
         Self::validate_finite_value("highlight bounds.min_x", feature.bounds.min_x())?;
         Self::validate_finite_value("highlight bounds.max_x", feature.bounds.max_x())?;
         Self::validate_finite_value("highlight bounds.min_y", feature.bounds.min_y())?;
@@ -8220,7 +8227,7 @@ impl Renderer {
     fn render_layer_geometry(
         &mut self,
         layer_id: usize,
-        transform: &[f32; 9],
+        transform: &[f64; 9],
         viewport_width: u32,
         viewport_height: u32,
     ) -> Result<(), JsValue> {
@@ -8372,10 +8379,10 @@ impl Renderer {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<(), JsValue> {
         Self::validate_render_inputs(
@@ -8418,10 +8425,10 @@ impl Renderer {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<(), JsValue> {
@@ -8462,10 +8469,10 @@ impl Renderer {
         active_layer_ids: &[u32],
         color_data: &[f32],
         blend_modes: &[u8],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<(), JsValue> {
@@ -8505,10 +8512,10 @@ impl Renderer {
     pub fn render_composite_selection(
         &mut self,
         composite_id: usize,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<(), JsValue> {
         if self
             .composites
@@ -8618,16 +8625,16 @@ impl Renderer {
     }
 
     fn validate_selection_camera(
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<(), JsValue> {
-        Self::validate_finite_value("zoom_x", zoom_x)?;
-        Self::validate_finite_value("zoom_y", zoom_y)?;
-        Self::validate_finite_value("offset_x", offset_x)?;
-        Self::validate_finite_value("offset_y", offset_y)?;
-        if zoom_x.abs() <= f32::EPSILON || zoom_y.abs() <= f32::EPSILON {
+        Self::validate_finite_f64("zoom_x", zoom_x)?;
+        Self::validate_finite_f64("zoom_y", zoom_y)?;
+        Self::validate_finite_f64("offset_x", offset_x)?;
+        Self::validate_finite_f64("offset_y", offset_y)?;
+        if zoom_x.abs() <= f64::EPSILON || zoom_y.abs() <= f64::EPSILON {
             return Err(JsValue::from_str("Camera zoom must be non-zero"));
         }
         Ok(())
@@ -8706,7 +8713,7 @@ impl Renderer {
     fn ensure_composite_membership_scratch_owner(
         &mut self,
         composite_id: usize,
-        transform: [f32; 9],
+        transform: [f64; 9],
         width: u32,
         height: u32,
     ) -> Result<(), JsValue> {
@@ -8790,10 +8797,10 @@ impl Renderer {
         composite_id: usize,
         x: i32,
         y: i32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<i32, JsValue> {
         self.ensure_composite_selection_inactive()?;
         if self
@@ -8827,10 +8834,10 @@ impl Renderer {
         &mut self,
         composite_id: usize,
         selected_code: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<bool, JsValue> {
         self.ensure_composite_selection_inactive()?;
         Self::validate_selection_camera(zoom_x, zoom_y, offset_x, offset_y)?;
@@ -9156,7 +9163,7 @@ impl Renderer {
     fn composite_area_scan_descriptor(
         &self,
         composite_id: usize,
-    ) -> Result<([f32; 9], u32, u32, usize), JsValue> {
+    ) -> Result<([f64; 9], u32, u32, usize), JsValue> {
         let _object_bindings = GlObjectBindingStateGuard::capture(&self.gl)?;
         if self.selection_composite_id != Some(composite_id) {
             return Err(JsValue::from_str(
@@ -9332,10 +9339,10 @@ impl Renderer {
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<(), JsValue> {
         Self::validate_render_inputs(
@@ -9392,10 +9399,10 @@ impl Renderer {
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<(), JsValue> {
         Self::validate_render_inputs(
@@ -9447,10 +9454,10 @@ impl Renderer {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         _clear_canvas: bool,
     ) -> Result<Vec<u8>, JsValue> {
@@ -9541,10 +9548,10 @@ impl Renderer {
         active_layer_ids: &[u32],
         color_data: &[f32],
         blend_modes: &[u8],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         _clear_canvas: bool,
     ) -> Result<Vec<u8>, JsValue> {
@@ -9633,7 +9640,7 @@ impl Renderer {
         active_layer_ids: &[u32],
         color_data: &[f32],
         alpha: f32,
-        transform: [f32; 9],
+        transform: [f64; 9],
         clear_canvas: bool,
         blend_modes: Option<&[u8]>,
         mode: MaskRenderMode,
@@ -9662,7 +9669,7 @@ impl Renderer {
     fn render_layer_fbos(
         &mut self,
         active_layer_ids: &[u32],
-        transform: [f32; 9],
+        transform: [f64; 9],
         width: u32,
         height: u32,
         mode: MaskRenderMode,
@@ -9762,7 +9769,7 @@ impl Renderer {
     fn render_active_masks(
         &mut self,
         active_layer_ids: &[u32],
-        transform: [f32; 9],
+        transform: [f64; 9],
         width: u32,
         height: u32,
         width_i32: i32,
@@ -9949,7 +9956,7 @@ impl Renderer {
     fn render_gerber_fbo(
         &mut self,
         layer_idx: usize,
-        transform: [f32; 9],
+        transform: [f64; 9],
         width: u32,
         height: u32,
         width_i32: i32,
@@ -10059,7 +10066,7 @@ impl Renderer {
         &mut self,
         layer_idx: usize,
         framebuffer: &WebGlFramebuffer,
-        transform: &[f32; 9],
+        transform: &[f64; 9],
         width: u32,
         height: u32,
         analytic_edges: bool,
@@ -10395,7 +10402,7 @@ impl Renderer {
     fn render_composite_fbo(
         &mut self,
         composite_id: usize,
-        transform: [f32; 9],
+        transform: [f64; 9],
         width: u32,
         height: u32,
     ) -> Result<(), JsValue> {
@@ -10769,20 +10776,20 @@ impl Renderer {
     }
 
     fn tile_transform_matrix(
-        mut transform: [f32; 9],
+        mut transform: [f64; 9],
         export_width: u32,
         export_height: u32,
         tile_x: u32,
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-    ) -> [f32; 9] {
-        let export_width = export_width as f32;
-        let export_height = export_height as f32;
-        let tile_x = tile_x as f32;
-        let tile_y = tile_y as f32;
-        let tile_width = tile_width as f32;
-        let tile_height = tile_height as f32;
+    ) -> [f64; 9] {
+        let export_width = export_width as f64;
+        let export_height = export_height as f64;
+        let tile_x = tile_x as f64;
+        let tile_y = tile_y as f64;
+        let tile_width = tile_width as f64;
+        let tile_height = tile_height as f64;
 
         let scale_x = export_width / tile_width;
         let offset_x = (export_width - 2.0 * tile_x) / tile_width - 1.0;
