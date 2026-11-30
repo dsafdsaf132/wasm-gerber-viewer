@@ -189,11 +189,11 @@ pub fn parse_decimal_nanometers(
     context: &str,
 ) -> Result<i64, String> {
     let (sign, rest) = if let Some(stripped) = token.strip_prefix('-') {
-        (-1_i64, stripped)
+        (-1_i128, stripped)
     } else if let Some(stripped) = token.strip_prefix('+') {
-        (1_i64, stripped)
+        (1_i128, stripped)
     } else {
-        (1_i64, token)
+        (1_i128, token)
     };
 
     let (int_str, frac_str) = match rest.split_once('.') {
@@ -201,29 +201,50 @@ pub fn parse_decimal_nanometers(
         None => (rest, ""),
     };
 
+    if int_str.is_empty() && frac_str.is_empty() {
+        return Err(format!("Invalid {context} number `{token}`"));
+    }
+
     let int_part = if int_str.is_empty() {
-        0_i64
+        0_i128
     } else {
+        if !int_str.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!("Invalid {context} integer part `{token}`"));
+        }
         int_str
-            .parse::<i64>()
+            .parse::<i128>()
             .map_err(|_| format!("Invalid {context} integer part `{token}`"))?
     };
 
+    let mult = unit_multiplier_nm as i128;
+    let base_nm = int_part
+        .checked_mul(mult)
+        .ok_or_else(|| format!("Invalid {context} number `{token}` (nanometer overflow)"))?;
+
     if frac_str.is_empty() {
-        return Ok(sign * int_part.saturating_mul(unit_multiplier_nm));
+        return i64::try_from(sign * base_nm)
+            .map_err(|_| format!("Invalid {context} number `{token}` (nanometer overflow)"));
     }
 
-    let frac_digits = frac_str.len() as u32;
-    let frac_part = frac_str
-        .parse::<i64>()
+    if !frac_str.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("Invalid {context} fraction `{token}`"));
+    }
+
+    let eff_len = frac_str.len().min(18);
+    let eff_frac = &frac_str[..eff_len];
+    let frac_part = eff_frac
+        .parse::<i128>()
         .map_err(|_| format!("Invalid {context} fraction `{token}`"))?;
 
-    let base_nm = int_part.saturating_mul(unit_multiplier_nm);
-    let frac_mul = frac_part.saturating_mul(unit_multiplier_nm);
-    let divisor = 10_i64.checked_pow(frac_digits).unwrap_or(i64::MAX);
-    let frac_nm = (frac_mul + divisor / 2) / divisor;
+    let divisor = 10_i128.pow(eff_len as u32);
+    let frac_nm = (frac_part * mult + divisor / 2) / divisor;
+    let total_nm = base_nm
+        .checked_add(frac_nm)
+        .and_then(|v| sign.checked_mul(v))
+        .ok_or_else(|| format!("Invalid {context} number `{token}` (nanometer overflow)"))?;
 
-    Ok(sign * (base_nm + frac_nm))
+    i64::try_from(total_nm)
+        .map_err(|_| format!("Invalid {context} number `{token}` (nanometer overflow)"))
 }
 
 pub fn parse_omitted_decimal_nanometers(

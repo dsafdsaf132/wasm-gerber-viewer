@@ -2475,6 +2475,10 @@ fn u32_array_from_js(value: &JsValue, key: &str) -> Vec<u32> {
     Uint32Array::new(&get_property(value, key).unwrap_or(JsValue::UNDEFINED)).to_vec()
 }
 
+fn i32_array_from_js(value: &JsValue, key: &str) -> Vec<i32> {
+    js_sys::Int32Array::new(&get_property(value, key).unwrap_or(JsValue::UNDEFINED)).to_vec()
+}
+
 fn usize_property_from_js(value: &JsValue, key: &str) -> Result<usize, JsValue> {
     let number = get_property(value, key)?
         .as_f64()
@@ -2680,13 +2684,13 @@ fn path_region_from_compact_js(value: &JsValue) -> Result<PathRegions, JsValue> 
             "Unsupported compact path sector vertex stride",
         ));
     }
-    let mut path_regions = PathRegions::new(
-        f32_array_from_js(value, "wedgeVertices"),
+    let mut path_regions = PathRegions::new_with_nm(
+        i32_array_from_js(value, "wedgeVertices"),
         u32_array_from_js(value, "wedgeVertexOffsets"),
-        f32_array_from_js(value, "sectorVertices"),
+        i32_array_from_js(value, "sectorVertices"),
         u32_array_from_js(value, "sectorVertexOffsets"),
-        f32_array_from_js(value, "coverVertices"),
-        f32_array_from_js(value, "clearVertices"),
+        i32_array_from_js(value, "coverVertices"),
+        i32_array_from_js(value, "clearVertices"),
     );
     validate_compact_path_region(&path_regions)?;
 

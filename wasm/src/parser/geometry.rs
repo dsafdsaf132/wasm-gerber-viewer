@@ -1930,6 +1930,7 @@ fn flash_aperture_no_sr_with_nm(
     Ok(())
 }
 
+#[allow(dead_code)]
 fn transform_primitive_for_flash(
     primitive: &Primitive,
     x: f32,
@@ -1939,11 +1940,36 @@ fn transform_primitive_for_flash(
     mirror_y: bool,
     layer_rotation: f32,
 ) -> Primitive {
+    transform_primitive_for_flash_with_nm(
+        primitive,
+        x,
+        y,
+        (x as f64 * 1_000_000.0).round() as i64,
+        (y as f64 * 1_000_000.0).round() as i64,
+        layer_scale,
+        mirror_x,
+        mirror_y,
+        layer_rotation,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn transform_primitive_for_flash_with_nm(
+    primitive: &Primitive,
+    x: f32,
+    y: f32,
+    x_nm: i64,
+    y_nm: i64,
+    layer_scale: f32,
+    mirror_x: bool,
+    mirror_y: bool,
+    layer_rotation: f32,
+) -> Primitive {
     let mut transformed = primitive.clone();
     scale_primitive(&mut transformed, layer_scale);
     mirror_primitive(&mut transformed, mirror_x, mirror_y);
     rotate_primitive(&mut transformed, layer_rotation);
-    offset_primitive_by(&transformed, x, y)
+    offset_primitive_by_nm(&transformed, x, y, x_nm, y_nm)
 }
 
 fn transformed_boundary_for_flash(
@@ -2070,7 +2096,8 @@ fn toggled_block_polarity(block_polarity: Polarity, flash_polarity: Polarity) ->
     }
 }
 
-fn flash_block_aperture(
+#[allow(clippy::too_many_arguments)]
+fn flash_block_aperture_with_nm(
     block_layers: &[PolarityLayer],
     state: &ParserState,
     primitives: &mut Vec<Primitive>,
@@ -2078,13 +2105,35 @@ fn flash_block_aperture(
     polarity_layers: &mut Vec<PolarityLayer>,
     x: f32,
     y: f32,
+    x_nm: i64,
+    y_nm: i64,
 ) -> Result<(), String> {
     flush_primitives_to_layer(primitives, path_regions, state.polarity, polarity_layers)?;
 
     for sy in 0..state.sr_y {
         for sx in 0..state.sr_x {
-            let flash_x = x + sx as f32 * state.sr_i;
-            let flash_y = y + sy as f32 * state.sr_j;
+            let (flash_x, flash_x_nm) = if sx == 0 {
+                (x, x_nm)
+            } else {
+                let fx = x as f64 + (sx as f64) * (state.sr_i as f64);
+                (
+                    fx as f32,
+                    x_nm.saturating_add(
+                        ((sx as f64) * (state.sr_i as f64) * 1_000_000.0).round() as i64
+                    ),
+                )
+            };
+            let (flash_y, flash_y_nm) = if sy == 0 {
+                (y, y_nm)
+            } else {
+                let fy = y as f64 + (sy as f64) * (state.sr_j as f64);
+                (
+                    fy as f32,
+                    y_nm.saturating_add(
+                        ((sy as f64) * (state.sr_j as f64) * 1_000_000.0).round() as i64
+                    ),
+                )
+            };
 
             for block_layer in block_layers {
                 let mut transformed = Vec::new();
@@ -2095,10 +2144,12 @@ fn flash_block_aperture(
                 )?;
 
                 for primitive in &block_layer.primitives {
-                    transformed.push(transform_primitive_for_flash(
+                    transformed.push(transform_primitive_for_flash_with_nm(
                         primitive,
                         flash_x,
                         flash_y,
+                        flash_x_nm,
+                        flash_y_nm,
                         state.layer_scale,
                         state.mirror_x,
                         state.mirror_y,
@@ -2107,13 +2158,15 @@ fn flash_block_aperture(
                 }
 
                 let mut transformed_path_regions = block_layer.path_regions.clone();
-                transformed_path_regions.transform_for_flash(
+                transformed_path_regions.transform_for_flash_with_nm(
                     state.layer_scale,
                     state.mirror_x,
                     state.mirror_y,
                     state.layer_rotation,
                     flash_x,
                     flash_y,
+                    flash_x_nm,
+                    flash_y_nm,
                 );
 
                 if !transformed.is_empty() || transformed_path_regions.has_geometry() {
@@ -2257,20 +2310,55 @@ pub fn flash_aperture(
     x: f32,
     y: f32,
 ) -> Result<(), String> {
+    flash_aperture_with_nm(
+        state,
+        apertures,
+        primitives,
+        path_regions,
+        polarity_layers,
+        x,
+        y,
+        (x as f64 * 1_000_000.0).round() as i64,
+        (y as f64 * 1_000_000.0).round() as i64,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn flash_aperture_with_nm(
+    state: &ParserState,
+    apertures: &HashMap<String, Aperture>,
+    primitives: &mut Vec<Primitive>,
+    path_regions: &mut PathRegionsBuilder,
+    polarity_layers: &mut Vec<PolarityLayer>,
+    x: f32,
+    y: f32,
+    x_nm: i64,
+    y_nm: i64,
+) -> Result<(), String> {
     if let Some(aperture) = apertures.get(&state.current_aperture) {
         let repeat_count = state.step_repeat_count("aperture flash")?;
         let calc_flash_pos = |sx: u32, sy: u32| -> (f32, f32, i64, i64) {
             let (fx, fx_nm) = if sx == 0 {
-                (x, (x as f64 * 1_000_000.0).round() as i64)
+                (x, x_nm)
             } else {
                 let fx_f64 = x as f64 + (sx as f64) * (state.sr_i as f64);
-                (fx_f64 as f32, (fx_f64 * 1_000_000.0).round() as i64)
+                (
+                    fx_f64 as f32,
+                    x_nm.saturating_add(
+                        ((sx as f64) * (state.sr_i as f64) * 1_000_000.0).round() as i64
+                    ),
+                )
             };
             let (fy, fy_nm) = if sy == 0 {
-                (y, (y as f64 * 1_000_000.0).round() as i64)
+                (y, y_nm)
             } else {
                 let fy_f64 = y as f64 + (sy as f64) * (state.sr_j as f64);
-                (fy_f64 as f32, (fy_f64 * 1_000_000.0).round() as i64)
+                (
+                    fy_f64 as f32,
+                    y_nm.saturating_add(
+                        ((sy as f64) * (state.sr_j as f64) * 1_000_000.0).round() as i64
+                    ),
+                )
             };
             (fx, fy, fx_nm, fy_nm)
         };
@@ -2281,7 +2369,7 @@ pub fn flash_aperture(
                 repeat_count,
                 "aperture block flash",
             )?;
-            flash_block_aperture(
+            flash_block_aperture_with_nm(
                 block_layers,
                 state,
                 primitives,
@@ -2289,6 +2377,8 @@ pub fn flash_aperture(
                 polarity_layers,
                 x,
                 y,
+                x_nm,
+                y_nm,
             )?;
             return Ok(());
         }
@@ -2518,11 +2608,13 @@ fn append_interpolation_no_sr_with_nm(
     match state.interpolation_mode.as_str() {
         "linear" | "linear_x10" | "linear_x01" | "linear_x001" => {
             if points_coincide(start_x, start_y, end_x, end_y) {
-                flash_aperture_no_sr(
+                flash_aperture_no_sr_with_nm(
                     aperture,
                     primitives,
                     start_x,
                     start_y,
+                    start_x_nm,
+                    start_y_nm,
                     state.layer_scale,
                     state.mirror_x,
                     state.mirror_y,
@@ -2537,11 +2629,13 @@ fn append_interpolation_no_sr_with_nm(
                 return Ok(());
             }
 
-            flash_aperture_no_sr(
+            flash_aperture_no_sr_with_nm(
                 aperture,
                 primitives,
                 start_x,
                 start_y,
+                start_x_nm,
+                start_y_nm,
                 state.layer_scale,
                 state.mirror_x,
                 state.mirror_y,
@@ -2589,11 +2683,13 @@ fn append_interpolation_no_sr_with_nm(
         }
         "clockwise" | "counterclockwise" => {
             if points_coincide(start_x, start_y, end_x, end_y) && !arc_center_offset_present(i, j) {
-                flash_aperture_no_sr(
+                flash_aperture_no_sr_with_nm(
                     aperture,
                     primitives,
                     start_x,
                     start_y,
+                    start_x_nm,
+                    start_y_nm,
                     state.layer_scale,
                     state.mirror_x,
                     state.mirror_y,
@@ -4410,7 +4506,7 @@ pub fn parse_graphic_command(
                     }
                     let block_sublayer_start = polarity_layers.len();
                     let flash_primitive_start = primitives.len();
-                    flash_aperture(
+                    flash_aperture_with_nm(
                         state,
                         apertures,
                         primitives,
@@ -4418,6 +4514,8 @@ pub fn parse_graphic_command(
                         polarity_layers,
                         x,
                         y,
+                        x_nm,
+                        y_nm,
                     )?;
                     let aperture = apertures.get(&state.current_aperture);
                     if let Some(aperture) = aperture {

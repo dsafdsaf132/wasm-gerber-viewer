@@ -50,9 +50,9 @@ fn large_gerber_preserves_simd_coordinate_values_and_modal_axes() {
     let circles = &layers[0].circles;
     assert_eq!(circles.x_nm.len(), COUNT);
     for index in 0..COUNT {
-        let x = ((index as i64 * 7919) % 20_000_000) as f32 / 10000.0;
+        let x = (((index as i64 * 7919) % 20_000_000) as f64 / 10000.0) as f32;
         let y_index = index - index % 2;
-        let y = -(((y_index as i64 * 104729) % 20_000_000) as f32) / 10000.0;
+        let y = -((((y_index as i64 * 104729) % 20_000_000) as f64) / 10000.0) as f32;
         let x = if index % 2 == 0 { x } else { -x };
         // Geometry transforms may normalize signed zero; compare values here.
         assert_eq!(
@@ -3854,4 +3854,108 @@ fn rejects_layer_exceeding_4_29m_span() {
     }];
     let err = super::compute_layer_origin_nm(&polarity_layers).unwrap_err();
     assert!(err.contains("4.29 m"));
+}
+
+#[test]
+fn d01_start_cap_and_d03_flash_preserve_sub_f32_nanometer_precision() {
+    // 1000.000001 mm = 1_000_000_001 nm (f32 ULP at 1000 mm is ~61 nm)
+    let layers = parse_gerber(
+        "\
+%FSLAX46Y46*%
+%MOMM*%
+%ADD10C,0.2*%
+D10*
+X1000000001Y2000000003D02*
+X1001000007Y2000000003D01*
+X1002000009Y2000000005D03*
+M02*",
+    )
+    .expect("large nanometer-exact draw and flash should parse");
+    assert_eq!(layers.len(), 1);
+    let layer = &layers[0];
+
+    // Start cap (circles[0]) must match line start_x_nm / start_y_nm to 1 nm
+    assert_eq!(
+        layer.origin_nm[0] + layer.lines.start_x_nm[0] as i64,
+        1_000_000_001
+    );
+    assert_eq!(
+        layer.origin_nm[0] + layer.circles.x_nm[0] as i64,
+        1_000_000_001
+    );
+    assert_eq!(
+        layer.origin_nm[1] + layer.circles.y_nm[0] as i64,
+        2_000_000_003
+    );
+
+    // End cap (circles[1]) must match line end_x_nm to 1 nm
+    assert_eq!(
+        layer.origin_nm[0] + layer.lines.end_x_nm[0] as i64,
+        1_001_000_007
+    );
+    assert_eq!(
+        layer.origin_nm[0] + layer.circles.x_nm[1] as i64,
+        1_001_000_007
+    );
+
+    // D03 flash (circles[2]) must preserve exact 1 nm coordinates
+    assert_eq!(
+        layer.origin_nm[0] + layer.circles.x_nm[2] as i64,
+        1_002_000_009
+    );
+    assert_eq!(
+        layer.origin_nm[1] + layer.circles.y_nm[2] as i64,
+        2_000_000_005
+    );
+}
+
+#[test]
+fn block_aperture_flash_preserves_1nm_alignment_for_regions_and_primitives() {
+    let layers = parse_gerber(
+        "\
+%FSLAX46Y46*%
+%MOMM*%
+%ADD10C,0.2*%
+%ABD11*%
+D10*
+X0Y0D03*
+G75*
+G36*
+X1000000Y0D02*
+G03*
+X-1000000Y0I-1000000J0D01*
+G37*
+%AB*%
+D11*
+X1000000001Y2000000003D03*
+M02*",
+    )
+    .expect("block aperture with arc region and flash should parse");
+
+    let flash_layer = layers
+        .iter()
+        .find(|l| !l.circles.x_nm.is_empty())
+        .expect("block flash should emit circle");
+    let region_layer = layers
+        .iter()
+        .find(|l| !l.path_regions.sector_vertices_nm.is_empty())
+        .expect("block flash should emit arc path region");
+
+    assert_eq!(
+        flash_layer.origin_nm[0] + flash_layer.circles.x_nm[0] as i64,
+        1_000_000_001
+    );
+    assert_eq!(
+        flash_layer.origin_nm[1] + flash_layer.circles.y_nm[0] as i64,
+        2_000_000_003
+    );
+    // Sector center (indices 2, 3 in PATH_SECTOR_VERTEX_FLOATS=5) must align to 1 nm
+    assert_eq!(
+        region_layer.origin_nm[0] + region_layer.path_regions.sector_vertices_nm[2] as i64,
+        1_000_000_001
+    );
+    assert_eq!(
+        region_layer.origin_nm[1] + region_layer.path_regions.sector_vertices_nm[3] as i64,
+        2_000_000_003
+    );
 }

@@ -995,6 +995,7 @@ impl PathRegionsBuilder {
             .then_some(Boundary::new(min_x, max_x, min_y, max_y))
     }
 
+    #[allow(dead_code)]
     pub(crate) fn transform_for_flash(
         &mut self,
         scale: f32,
@@ -1004,20 +1005,46 @@ impl PathRegionsBuilder {
         dx: f32,
         dy: f32,
     ) {
+        self.transform_for_flash_with_nm(
+            scale,
+            mirror_x,
+            mirror_y,
+            rotation,
+            dx,
+            dy,
+            (dx as f64 * 1_000_000.0).round() as i64,
+            (dy as f64 * 1_000_000.0).round() as i64,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn transform_for_flash_with_nm(
+        &mut self,
+        scale: f32,
+        mirror_x: bool,
+        mirror_y: bool,
+        rotation: f32,
+        dx: f32,
+        dy: f32,
+        dx_nm: i64,
+        dy_nm: i64,
+    ) {
+        let scale_f64 = scale as f64;
+        let (sin_r, cos_r) = (rotation as f64).sin_cos();
         let transform_nm = |x_nm: i64, y_nm: i64| -> (i64, i64) {
-            let (tx, ty) = transformed_point_for_flash(
-                (x_nm as f64 * 1e-6) as f32,
-                (y_nm as f64 * 1e-6) as f32,
-                scale,
-                mirror_x,
-                mirror_y,
-                rotation,
-                dx,
-                dy,
-            );
+            let mut tx = (x_nm as f64) * scale_f64;
+            let mut ty = (y_nm as f64) * scale_f64;
+            if mirror_x {
+                tx = -tx;
+            }
+            if mirror_y {
+                ty = -ty;
+            }
+            let rotated_x = tx * cos_r - ty * sin_r;
+            let rotated_y = tx * sin_r + ty * cos_r;
             (
-                (tx as f64 * 1_000_000.0).round() as i64,
-                (ty as f64 * 1_000_000.0).round() as i64,
+                rotated_x.round() as i64 + dx_nm,
+                rotated_y.round() as i64 + dy_nm,
             )
         };
 
