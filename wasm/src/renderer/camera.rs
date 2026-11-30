@@ -121,6 +121,23 @@ pub fn compute_rte_transform_and_eye_for_origin(
     (rte_transform, [eye_x_rel, eye_y_rel])
 }
 
+/// Decompose a signed 32-bit nanometer integer into an exact `(hi, lo)` `f32` pair
+/// such that `hi as i64 + lo as i64 == v as i64` and `lo == 0.0` for `|v| <= 16_777_216`.
+#[inline]
+pub fn split_i32_to_hi_lo(v: i32) -> (f32, f32) {
+    let hi = v as f32;
+    let lo = (v as i64 - hi as i64) as f32;
+    (hi, lo)
+}
+
+/// Decompose `[eye_x_nm, eye_y_nm]` into `(u_eye_hi, u_eye_lo)` uniform pairs.
+#[inline]
+pub fn eye_nm_to_hi_lo(eye_nm: [i32; 2]) -> ([f32; 2], [f32; 2]) {
+    let (hx, lx) = split_i32_to_hi_lo(eye_nm[0]);
+    let (hy, ly) = split_i32_to_hi_lo(eye_nm[1]);
+    ([hx, hy], [lx, ly])
+}
+
 impl Default for Camera {
     fn default() -> Self {
         Self::new()

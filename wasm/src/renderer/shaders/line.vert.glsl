@@ -1,14 +1,18 @@
 #version 300 es
 precision highp float;
-precision highp int;
 in vec2 position;
-in int start_x_instance;
-in int start_y_instance;
-in int end_x_instance;
-in int end_y_instance;
-in int width_instance;
+in float start_x_hi;
+in float start_x_lo;
+in float start_y_hi;
+in float start_y_lo;
+in float end_x_hi;
+in float end_x_lo;
+in float end_y_hi;
+in float end_y_lo;
+in float width_instance;
 uniform mat3 transform;
-uniform ivec2 u_eye_nm;
+uniform vec2 u_eye_hi;
+uniform vec2 u_eye_lo;
 uniform vec2 viewport_size;
 uniform float minimum_feature_pixels;
 uniform float inner_outline_pixels;
@@ -16,14 +20,10 @@ uniform float inner_outline_world;
 out highp float vSide;
 out highp float vInnerSide;
 
-float sub_i32_to_f32(int a, int b) {
-    return a >= b ? float(uint(a) - uint(b)) : -float(uint(b) - uint(a));
-}
-
 void main() {
-    // Relative-To-Eye: subtract u_eye_nm in overflow-safe integer space first
-    vec2 start = vec2(sub_i32_to_f32(start_x_instance, u_eye_nm.x) * 0.000001, sub_i32_to_f32(start_y_instance, u_eye_nm.y) * 0.000001);
-    vec2 end = vec2(sub_i32_to_f32(end_x_instance, u_eye_nm.x) * 0.000001, sub_i32_to_f32(end_y_instance, u_eye_nm.y) * 0.000001);
+    // Relative-To-Eye: hi + lo subtraction preserves exact 1nm deltas via Sterbenz's Lemma
+    vec2 start = ((vec2(start_x_hi, start_y_hi) - u_eye_hi) + (vec2(start_x_lo, start_y_lo) - u_eye_lo)) * 0.000001;
+    vec2 end = ((vec2(end_x_hi, end_y_hi) - u_eye_hi) + (vec2(end_x_lo, end_y_lo) - u_eye_lo)) * 0.000001;
 
     // Compute line segment direction and normal in world space
     vec2 lineWorld = end - start;
@@ -36,7 +36,7 @@ void main() {
     vec2 normalClip = mat2(transform) * worldNormal;
     float pixelsPerWorld = length(normalClip * viewport_size * 0.5);
 
-    float baseHalfWidthWorld = float(width_instance) * 0.0000005;
+    float baseHalfWidthWorld = width_instance * 0.0000005;
     float halfWidthPixels = baseHalfWidthWorld * pixelsPerWorld;
 
     // Minimum feature clamping and outline calculations

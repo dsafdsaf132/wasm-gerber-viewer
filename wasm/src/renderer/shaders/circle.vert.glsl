@@ -1,12 +1,14 @@
 #version 300 es
 precision highp float;
-precision highp int;
 in vec2 position;
-in int center_x_instance;
-in int center_y_instance;
-in int radius_instance;
+in float center_x_hi;
+in float center_x_lo;
+in float center_y_hi;
+in float center_y_lo;
+in float radius_instance;
 uniform mat3 transform;
-uniform ivec2 u_eye_nm;
+uniform vec2 u_eye_hi;
+uniform vec2 u_eye_lo;
 uniform vec2 viewport_size;
 uniform float pixels_per_world;
 uniform float anti_aliasing;
@@ -29,16 +31,12 @@ float weakestPixelsPerWorld() {
     return sqrt(weakestScaleSquared);
 }
 
-float sub_i32_to_f32(int a, int b) {
-    return a >= b ? float(uint(a) - uint(b)) : -float(uint(b) - uint(a));
-}
-
 void main() {
-    vec2 center = vec2(sub_i32_to_f32(center_x_instance, u_eye_nm.x) * 0.000001, sub_i32_to_f32(center_y_instance, u_eye_nm.y) * 0.000001);
+    vec2 center = ((vec2(center_x_hi, center_y_hi) - u_eye_hi) + (vec2(center_x_lo, center_y_lo) - u_eye_lo)) * 0.000001;
     float pixelsPerWorld = weakestPixelsPerWorld();
     float outlineWorldRadius = inner_outline_world
         + inner_outline_pixels / max(pixelsPerWorld, 0.000001);
-    float baseRadius = max(float(radius_instance) * 0.000001, 0.0);
+    float baseRadius = max(radius_instance * 0.000001, 0.0);
     float effectiveRadius = baseRadius + outlineWorldRadius;
     float drawnRadius = effectiveRadius;
     vPosition = position;

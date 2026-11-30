@@ -160,9 +160,9 @@ for (const variant of ["32", "64"]) {
         ).renderPayload;
         const crossLayerErrors = [];
         const crossLayerLeaks = [];
-        for (const [name, occurrence] of [["bufferData", 17], ["vertexAttribIPointer", 192]]) {
+        for (const [name, occurrence] of [["bufferData", 17], ["vertexAttribPointer", 256]]) {
           reset(); operation = name; remaining = occurrence;
-          attributeFailure = name === "vertexAttribIPointer";
+          attributeFailure = name === "vertexAttribPointer";
           try { processor.add_render_payload(alternating); crossLayerErrors.push("missing error"); }
           catch (error) { crossLayerErrors.push(String(error)); }
           crossLayerLeaks.push([...created.values()].reduce((sum, resources) => sum + resources.size, 0));
@@ -207,10 +207,10 @@ for (const variant of ["32", "64"]) {
         // and final attribute must be caught by the next or final checkpoint.
         const thresholdErrors = [];
         const thresholdLeaks = [];
-        for (const name of ["bufferData", "bufferSubData", "vertexAttribIPointer"]) {
+        for (const name of ["bufferData", "bufferSubData", "vertexAttribPointer"]) {
           for (const occurrence of [1, 3]) {
             reset(); operation = name; remaining = occurrence;
-            attributeFailure = name === "vertexAttribIPointer";
+            attributeFailure = name === "vertexAttribPointer";
             try { processor.add_render_payload(circle); thresholdErrors.push("missing error"); }
             catch (error) { thresholdErrors.push(String(error)); }
             thresholdLeaks.push([...created.values()].reduce((sum, resources) => sum + resources.size, 0));

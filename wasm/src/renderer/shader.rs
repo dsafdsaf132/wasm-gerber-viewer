@@ -7,7 +7,6 @@ pub const COLOR_BUFFER_BIT: u32 = WebGl2RenderingContext::COLOR_BUFFER_BIT;
 pub const STENCIL_BUFFER_BIT: u32 = WebGl2RenderingContext::STENCIL_BUFFER_BIT;
 pub const TRIANGLES: u32 = WebGl2RenderingContext::TRIANGLES;
 pub const FLOAT: u32 = WebGl2RenderingContext::FLOAT;
-pub const INT: u32 = WebGl2RenderingContext::INT;
 pub const ARRAY_BUFFER: u32 = WebGl2RenderingContext::ARRAY_BUFFER;
 pub const STATIC_DRAW: u32 = WebGl2RenderingContext::STATIC_DRAW;
 pub const STREAM_DRAW: u32 = WebGl2RenderingContext::STREAM_DRAW;
@@ -166,14 +165,18 @@ impl ShaderPrograms {
             TRIANGLE_VERTEX_SHADER,
             TRIANGLE_FRAGMENT_SHADER,
             &[
-                "position",
-                "hole_x_instance",
-                "hole_y_instance",
+                "position_hi",
+                "position_lo",
+                "hole_x_hi",
+                "hole_x_lo",
+                "hole_y_hi",
+                "hole_y_lo",
                 "hole_radius_instance",
             ],
             &[
                 "transform",
-                "u_eye_nm",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
                 "anti_aliasing",
                 "pixels_per_world",
@@ -185,8 +188,14 @@ impl ShaderPrograms {
             gl,
             TRIANGLE_TEMPLATE_VERTEX_SHADER,
             TRIANGLE_TEMPLATE_FRAGMENT_SHADER,
-            &["position", "instance_x", "instance_y"],
-            &["transform", "u_eye_nm", "color"],
+            &[
+                "position",
+                "instance_x_hi",
+                "instance_x_lo",
+                "instance_y_hi",
+                "instance_y_lo",
+            ],
+            &["transform", "u_eye_hi", "u_eye_lo", "color"],
         )?;
         pending.track(&triangle_template);
 
@@ -196,15 +205,20 @@ impl ShaderPrograms {
             LINE_FRAGMENT_SHADER,
             &[
                 "position",
-                "start_x_instance",
-                "start_y_instance",
-                "end_x_instance",
-                "end_y_instance",
+                "start_x_hi",
+                "start_x_lo",
+                "start_y_hi",
+                "start_y_lo",
+                "end_x_hi",
+                "end_x_lo",
+                "end_y_hi",
+                "end_y_lo",
                 "width_instance",
             ],
             &[
                 "transform",
-                "u_eye_nm",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
                 "viewport_size",
                 "minimum_feature_pixels",
@@ -220,13 +234,16 @@ impl ShaderPrograms {
             CIRCLE_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_x_hi",
+                "center_x_lo",
+                "center_y_hi",
+                "center_y_lo",
                 "radius_instance",
             ],
             &[
                 "transform",
-                "u_eye_nm",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
                 "viewport_size",
                 "anti_aliasing",
@@ -243,16 +260,21 @@ impl ShaderPrograms {
             CIRCLE_HOLED_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_x_hi",
+                "center_x_lo",
+                "center_y_hi",
+                "center_y_lo",
                 "radius_instance",
-                "hole_x_instance",
-                "hole_y_instance",
+                "hole_x_hi",
+                "hole_x_lo",
+                "hole_y_hi",
+                "hole_y_lo",
                 "hole_radius_instance",
             ],
             &[
                 "transform",
-                "u_eye_nm",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
                 "anti_aliasing",
                 "pixels_per_world",
@@ -266,8 +288,10 @@ impl ShaderPrograms {
             ARC_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_x_hi",
+                "center_x_lo",
+                "center_y_hi",
+                "center_y_lo",
                 "radius_instance",
                 "startAngle_instance",
                 "sweepAngle_instance",
@@ -275,7 +299,8 @@ impl ShaderPrograms {
             ],
             &[
                 "transform",
-                "u_eye_nm",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
                 "viewport_size",
                 "minimum_feature_pixels",
@@ -293,14 +318,16 @@ impl ShaderPrograms {
             THERMAL_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_x_hi",
+                "center_x_lo",
+                "center_y_hi",
+                "center_y_lo",
                 "outer_diameter_instance",
                 "inner_diameter_instance",
                 "gap_thickness_instance",
                 "rotation_instance",
             ],
-            &["transform", "u_eye_nm", "color"],
+            &["transform", "u_eye_hi", "u_eye_lo", "color"],
         )?;
         pending.track(&thermal);
 
@@ -317,8 +344,14 @@ impl ShaderPrograms {
             gl,
             PATH_SOLID_VERTEX_SHADER,
             PATH_SOLID_FRAGMENT_SHADER,
-            &["position"],
-            &["transform", "u_eye_nm", "color", "bounds_padding"],
+            &["position_hi", "position_lo"],
+            &[
+                "transform",
+                "u_eye_hi",
+                "u_eye_lo",
+                "color",
+                "bounds_padding",
+            ],
         )?;
         pending.track(&path_solid);
 
@@ -326,8 +359,20 @@ impl ShaderPrograms {
             gl,
             PATH_SECTOR_VERTEX_SHADER,
             PATH_SECTOR_FRAGMENT_SHADER,
-            &["position", "center", "radius"],
-            &["transform", "u_eye_nm", "anti_aliasing", "pixels_per_world"],
+            &[
+                "position_hi",
+                "position_lo",
+                "center_hi",
+                "center_lo",
+                "radius",
+            ],
+            &[
+                "transform",
+                "u_eye_hi",
+                "u_eye_lo",
+                "anti_aliasing",
+                "pixels_per_world",
+            ],
         )?;
         pending.track(&path_sector);
 
