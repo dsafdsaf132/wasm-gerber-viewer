@@ -605,7 +605,7 @@ fn split_i32_to_hi_lo_is_exact_across_extreme_coordinates() {
         }
     }
 
-    let (eye_hi, eye_lo) = super::camera::eye_nm_to_hi_lo([i32::MAX, i32::MIN]);
+    let (eye_hi, eye_lo) = super::camera::eye_nm_to_hi_lo([i32::MAX as i64, i32::MIN as i64]);
     assert_eq!((eye_hi[0] as i64) + (eye_lo[0] as i64), i32::MAX as i64);
     assert_eq!((eye_hi[1] as i64) + (eye_lo[1] as i64), i32::MIN as i64);
 }
@@ -613,14 +613,22 @@ fn split_i32_to_hi_lo_is_exact_across_extreme_coordinates() {
 #[test]
 fn split_i32_slice_hi_lo_omits_lo_within_exact_range() {
     let exact = [-16_777_216, -1, 0, 1, 16_777_216];
-    let (hi, lo) = Renderer::split_i32_slice_hi_lo(&exact);
+    let (hi, lo) = NmCoords::I32(exact.to_vec()).split_slice_hi_lo();
     assert_eq!(hi, vec![-16_777_216.0, -1.0, 0.0, 1.0, 16_777_216.0]);
     assert!(lo.is_none());
 
     let large = [16_777_216, 16_777_217, -16_777_217];
-    let (hi, lo) = Renderer::split_i32_slice_hi_lo(&large);
+    let (hi, lo) = NmCoords::I32(large.to_vec()).split_slice_hi_lo();
     let lo = lo.expect("coordinates outside +-16,777,216 require lo buffer");
     for ((&v, &h), &l) in large.iter().zip(hi.iter()).zip(lo.iter()) {
+        assert_eq!((h as i64) + (l as i64), v as i64);
+    }
+
+    // Wide-layer F64 coordinates (> 4.29 m) also split cleanly to exact 1 nm hi+lo f32.
+    let wide = [5_000_000_001.0_f64, -12_345_678_901.0_f64];
+    let (hi, lo) = NmCoords::F64(wide.to_vec()).split_slice_hi_lo();
+    let lo = lo.expect("wide coordinates require lo buffer");
+    for ((&v, &h), &l) in wide.iter().zip(hi.iter()).zip(lo.iter()) {
         assert_eq!((h as i64) + (l as i64), v as i64);
     }
 }
@@ -628,13 +636,13 @@ fn split_i32_slice_hi_lo_omits_lo_within_exact_range() {
 #[test]
 fn split_path_sector_hi_lo_omits_lo_only_when_all_xy_fit_exact_f32() {
     let small = [100, -200, 16_777_216, -16_777_216, 500_000_000];
-    let (hi, lo) = Renderer::split_path_sector_hi_lo(&small);
+    let (hi, lo) = NmCoords::I32(small.to_vec()).split_path_sector_hi_lo();
     assert!(lo.is_none());
     assert_eq!(hi.len(), 5);
     assert_eq!(hi[4], 500_000_000.0);
 
     let large = [16_777_217, 0, -16_777_217, 10, 42];
-    let (hi, lo) = Renderer::split_path_sector_hi_lo(&large);
+    let (hi, lo) = NmCoords::I32(large.to_vec()).split_path_sector_hi_lo();
     let lo = lo.expect("large sector xy requires lo buffer");
     assert_eq!(lo.len(), 4);
     assert_eq!((hi[0] as i64) + (lo[0] as i64), 16_777_217);

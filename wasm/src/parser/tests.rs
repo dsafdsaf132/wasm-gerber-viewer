@@ -56,12 +56,12 @@ fn large_gerber_preserves_simd_coordinate_values_and_modal_axes() {
         let x = if index % 2 == 0 { x } else { -x };
         // Geometry transforms may normalize signed zero; compare values here.
         assert_eq!(
-            ((layers[0].origin_nm[0] + circles.x_nm[index] as i64) as f64 * 1e-6) as f32,
+            ((layers[0].origin_nm[0] + circles.x_nm.at(index)) as f64 * 1e-6) as f32,
             x,
             "X at {index}"
         );
         assert_eq!(
-            ((layers[0].origin_nm[1] + circles.y_nm[index] as i64) as f64 * 1e-6) as f32,
+            ((layers[0].origin_nm[1] + circles.y_nm.at(index)) as f64 * 1e-6) as f32,
             y,
             "Y at {index}"
         );
@@ -87,16 +87,16 @@ fn triangle_bounds(vertices: &[f32]) -> (f32, f32, f32, f32) {
 fn collect_triangle_vertices(layer: &GerberData) -> Vec<f32> {
     let mut vertices = Vec::with_capacity(layer.triangles.vertices_nm.len());
     for pair in layer.triangles.vertices_nm.chunks_exact(2) {
-        vertices.push(((layer.origin_nm[0] + pair[0] as i64) as f64 * 1e-6) as f32);
-        vertices.push(((layer.origin_nm[1] + pair[1] as i64) as f64 * 1e-6) as f32);
+        vertices.push(((layer.origin_nm[0] + pair[0]) as f64 * 1e-6) as f32);
+        vertices.push(((layer.origin_nm[1] + pair[1]) as f64 * 1e-6) as f32);
     }
 
     for template in &layer.triangle_templates {
         for i in 0..template.instance_x_nm.len() {
             let offset_x =
-                ((layer.origin_nm[0] + template.instance_x_nm[i] as i64) as f64 * 1e-6) as f32;
+                ((layer.origin_nm[0] + template.instance_x_nm.at(i)) as f64 * 1e-6) as f32;
             let offset_y =
-                ((layer.origin_nm[1] + template.instance_y_nm[i] as i64) as f64 * 1e-6) as f32;
+                ((layer.origin_nm[1] + template.instance_y_nm.at(i)) as f64 * 1e-6) as f32;
             for point in template.vertices.chunks_exact(2) {
                 vertices.push(point[0] + offset_x);
                 vertices.push(point[1] + offset_y);
@@ -121,11 +121,11 @@ fn has_circle_at(
     circles
         .x_nm
         .iter()
-        .zip(&circles.y_nm)
-        .zip(&circles.radius_nm)
-        .any(|((&x_nm, &y_nm), &radius_nm)| {
-            let x = ((layer.origin_nm[0] + x_nm as i64) as f64 * 1e-6) as f32;
-            let y = ((layer.origin_nm[1] + y_nm as i64) as f64 * 1e-6) as f32;
+        .zip(circles.y_nm.iter())
+        .zip(circles.radius_nm.iter())
+        .any(|((x_nm, y_nm), radius_nm)| {
+            let x = ((layer.origin_nm[0] + x_nm) as f64 * 1e-6) as f32;
+            let y = ((layer.origin_nm[1] + y_nm) as f64 * 1e-6) as f32;
             let radius = (radius_nm as f64 * 1e-6) as f32;
             (x - expected_x).abs() < 0.0001
                 && (y - expected_y).abs() < 0.0001
@@ -431,8 +431,8 @@ fn gerber_snapshot(data: &str) -> String {
                 .chunks_exact(2)
                 .flat_map(|pair| {
                     [
-                        ((layer.origin_nm[0] + pair[0] as i64) as f64 * 1e-6) as f32,
-                        ((layer.origin_nm[1] + pair[1] as i64) as f64 * 1e-6) as f32,
+                        ((layer.origin_nm[0] + pair[0]) as f64 * 1e-6) as f32,
+                        ((layer.origin_nm[1] + pair[1]) as f64 * 1e-6) as f32,
                     ]
                 })
                 .collect::<Vec<f32>>(),
@@ -444,7 +444,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .triangles
                 .hole_x_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -454,7 +454,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .triangles
                 .hole_y_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -464,7 +464,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .triangles
                 .hole_radius_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         for (template_idx, template) in layer.triangle_templates.iter().enumerate() {
@@ -479,7 +479,7 @@ fn gerber_snapshot(data: &str) -> String {
                 &template
                     .instance_x_nm
                     .iter()
-                    .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                    .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                     .collect::<Vec<f32>>(),
             );
             push_scaled_vec(
@@ -488,7 +488,7 @@ fn gerber_snapshot(data: &str) -> String {
                 &template
                     .instance_y_nm
                     .iter()
-                    .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                    .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                     .collect::<Vec<f32>>(),
             );
         }
@@ -499,7 +499,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .circles
                 .x_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -509,7 +509,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .circles
                 .y_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -519,7 +519,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .circles
                 .radius_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -529,7 +529,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .circles
                 .hole_x_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -539,7 +539,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .circles
                 .hole_y_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -549,7 +549,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .circles
                 .hole_radius_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -559,7 +559,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .arcs
                 .x_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -569,7 +569,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .arcs
                 .y_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -579,7 +579,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .arcs
                 .radius_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -599,7 +599,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .arcs
                 .thickness_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -609,7 +609,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .thermals
                 .x_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -619,7 +619,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .thermals
                 .y_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -629,7 +629,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .thermals
                 .outer_diameter_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -639,7 +639,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .thermals
                 .inner_diameter_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -649,7 +649,7 @@ fn gerber_snapshot(data: &str) -> String {
                 .thermals
                 .gap_thickness_nm
                 .iter()
-                .map(|&v| (v as f64 * 1e-6) as f32)
+                .map(|v| (v as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
         );
         push_scaled_vec(
@@ -683,7 +683,7 @@ X010000Y000000D03*",
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + layers[0].circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
 }
@@ -1102,7 +1102,7 @@ fn step_repeat_flash_preserves_clear_polarity_and_picking_order() {
                 .circles
                 .x_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
             vec![0.0, 2.0, 0.0, 2.0]
         );
@@ -1111,7 +1111,7 @@ fn step_repeat_flash_preserves_clear_polarity_and_picking_order() {
                 .circles
                 .y_nm
                 .iter()
-                .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
             vec![0.0, 0.0, 3.0, 3.0]
         );
@@ -1663,7 +1663,7 @@ fn arc_region_caps_use_shared_endpoint_rays_without_extra_vertex_attributes() {
     let sector_nm = &layers[0].path_regions.sector_vertices_nm;
     let origin = layers[0].origin_nm;
     let sector_mm = |idx: usize, axis: usize| -> f32 {
-        ((origin[axis] + sector_nm[idx] as i64) as f64 * 1e-6) as f32
+        ((origin[axis] + sector_nm.at(idx)) as f64 * 1e-6) as f32
     };
     assert_eq!(sector_nm.len(), 6 * PATH_SECTOR_VERTEX_FLOATS);
     assert_approx_eq(sector_mm(0, 0), 1.0);
@@ -1682,8 +1682,8 @@ fn clamped_arc_region_caps_preserve_non_degenerate_legacy_coverage() {
     .expect("legacy clamped region should still parse");
     let origin = layers[0].origin_nm;
     for cap in layers[0].path_regions.sector_vertices_nm.chunks_exact(30) {
-        let outer_end_y = ((origin[1] + cap[11] as i64) as f64 * 1e-6) as f32;
-        let outer_start_y = ((origin[1] + cap[26] as i64) as f64 * 1e-6) as f32;
+        let outer_end_y = ((origin[1] + cap[11]) as f64 * 1e-6) as f32;
+        let outer_start_y = ((origin[1] + cap[26]) as f64 * 1e-6) as f32;
         assert!(outer_start_y.abs() > 0.2);
         assert!(outer_end_y.abs() > 0.2);
     }
@@ -1709,9 +1709,13 @@ M02*",
     let origin = layers[0].origin_nm;
     let sector = &layers[0].path_regions.sector_vertices_nm;
     assert_eq!(sector.len() % PATH_SECTOR_VERTEX_FLOATS, 0);
-    let to_mm = |val: i32, axis: usize| ((origin[axis] + val as i64) as f64 * 1e-6) as f32;
-    let first = &sector[0..PATH_SECTOR_VERTEX_FLOATS];
-    let second = &sector[PATH_SECTOR_VERTEX_FLOATS..PATH_SECTOR_VERTEX_FLOATS * 2];
+    let to_mm = |val: i64, axis: usize| ((origin[axis] + val) as f64 * 1e-6) as f32;
+    let first: Vec<i64> = (0..PATH_SECTOR_VERTEX_FLOATS)
+        .map(|i| sector.at(i))
+        .collect();
+    let second: Vec<i64> = (PATH_SECTOR_VERTEX_FLOATS..PATH_SECTOR_VERTEX_FLOATS * 2)
+        .map(|i| sector.at(i))
+        .collect();
     assert_approx_eq(to_mm(first[0], 0), 11.0);
     assert_approx_eq(to_mm(first[1], 1), 20.0);
     assert_approx_eq(to_mm(first[2], 0), 10.0);
@@ -1745,10 +1749,10 @@ M02*",
     let origin = layers[0].origin_nm;
     let sector = &layers[0].path_regions.sector_vertices_nm;
     let center = [
-        ((origin[0] + sector[2] as i64) as f64 * 1e-6) as f32,
-        ((origin[1] + sector[3] as i64) as f64 * 1e-6) as f32,
+        ((origin[0] + sector.at(2)) as f64 * 1e-6) as f32,
+        ((origin[1] + sector.at(3)) as f64 * 1e-6) as f32,
     ];
-    let radius = (sector[4] as f64 * 1e-6) as f32;
+    let radius = (sector.at(4) as f64 * 1e-6) as f32;
     let inch_to_mm = 25.4;
     let start = [0.151463 * inch_to_mm, 1.226672 * inch_to_mm];
     let end = [0.149975 * inch_to_mm, 1.233567 * inch_to_mm];
@@ -1946,14 +1950,14 @@ M02*",
         triangles.hole_radius_nm.len(),
         triangles.vertices_nm.len() / 2
     );
-    assert!(triangles.hole_radius_nm.iter().all(|radius| *radius > 0));
+    assert!(triangles.hole_radius_nm.iter().all(|radius| radius > 0));
 
     let circles = &layers[0].circles;
     assert_eq!(circles.x_nm.len(), 1);
     assert_eq!(circles.hole_x_nm.len(), circles.x_nm.len());
     assert_eq!(circles.hole_y_nm.len(), circles.x_nm.len());
     assert_eq!(circles.hole_radius_nm.len(), circles.x_nm.len());
-    assert!(circles.hole_radius_nm.iter().all(|radius| *radius > 0));
+    assert!(circles.hole_radius_nm.iter().all(|radius| radius > 0));
 }
 
 #[test]
@@ -2011,7 +2015,7 @@ M02*",
     assert_eq!(holed_circles.hole_x_nm.len(), 1);
     assert_eq!(holed_circles.hole_y_nm.len(), 1);
     assert_eq!(holed_circles.hole_radius_nm.len(), 1);
-    assert!(holed_circles.hole_radius_nm[0] > 0);
+    assert!(holed_circles.hole_radius_nm.at(0) > 0);
 }
 
 #[test]
@@ -2217,15 +2221,15 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 2);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         1.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[1] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(1)) as f64 * 1e-6) as f32,
         2.0,
     );
-    assert_approx_eq((circles.radius_nm[0] as f64 * 1e-6) as f32, 0.5);
-    assert_approx_eq((circles.radius_nm[1] as f64 * 1e-6) as f32, 1.0);
+    assert_approx_eq((circles.radius_nm.at(0) as f64 * 1e-6) as f32, 0.5);
+    assert_approx_eq((circles.radius_nm.at(1) as f64 * 1e-6) as f32, 1.0);
 }
 
 #[test]
@@ -2245,14 +2249,14 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.75,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
-    assert_approx_eq((circles.radius_nm[0] as f64 * 1e-6) as f32, 0.25);
+    assert_approx_eq((circles.radius_nm.at(0) as f64 * 1e-6) as f32, 0.25);
 }
 
 #[test]
@@ -2271,11 +2275,11 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         1.0,
     );
 }
@@ -2346,28 +2350,31 @@ M02*";
 
     assert_eq!(thermals.x_nm.len(), 4);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + thermals.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + thermals.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + thermals.x_nm[1] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + thermals.x_nm.at(1)) as f64 * 1e-6) as f32,
         0.4,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + thermals.x_nm[2] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + thermals.x_nm.at(2)) as f64 * 1e-6) as f32,
         0.8,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + thermals.x_nm[3] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + thermals.x_nm.at(3)) as f64 * 1e-6) as f32,
         1.2,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + thermals.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + thermals.y_nm.at(0)) as f64 * 1e-6) as f32,
         1.1,
     );
-    assert_approx_eq((thermals.outer_diameter_nm[2] as f64 * 1e-6) as f32, 0.25);
-    assert_approx_eq((thermals.inner_diameter_nm[2] as f64 * 1e-6) as f32, 0.2);
-    assert_approx_eq((thermals.gap_thickness_nm[2] as f64 * 1e-6) as f32, 0.06);
+    assert_approx_eq(
+        (thermals.outer_diameter_nm.at(2) as f64 * 1e-6) as f32,
+        0.25,
+    );
+    assert_approx_eq((thermals.inner_diameter_nm.at(2) as f64 * 1e-6) as f32, 0.2);
+    assert_approx_eq((thermals.gap_thickness_nm.at(2) as f64 * 1e-6) as f32, 0.06);
     assert_approx_eq(thermals.rotation[0], 0.0);
     assert_approx_eq(thermals.rotation[1], 10.0_f32.to_radians());
     assert_approx_eq(thermals.rotation[2], 30.0_f32.to_radians());
@@ -2415,11 +2422,11 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 2);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[1] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(1)) as f64 * 1e-6) as f32,
         25.4,
     );
 }
@@ -2444,12 +2451,12 @@ M02*";
     assert_eq!(layers[0].triangle_templates[0].instance_x_nm.len(), 2);
     assert_eq!(layers[0].triangle_templates[0].instance_y_nm.len(), 2);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm[0] as i64) as f64
+        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm.at(0)) as f64
             * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm[1] as i64) as f64
+        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm.at(1)) as f64
             * 1e-6) as f32,
         2.0,
     );
@@ -2476,12 +2483,12 @@ M02*";
     assert_eq!(layers[0].triangle_templates[0].instance_x_nm.len(), 2);
     assert_eq!(layers[0].triangle_templates[0].instance_y_nm.len(), 2);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm[0] as i64) as f64
+        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm.at(0)) as f64
             * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm[1] as i64) as f64
+        ((layers[0].origin_nm[0] + layers[0].triangle_templates[0].instance_x_nm.at(1)) as f64
             * 1e-6) as f32,
         2.0,
     );
@@ -2506,14 +2513,14 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         11.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         22.0,
     );
-    assert_approx_eq((circles.radius_nm[0] as f64 * 1e-6) as f32, 0.5);
+    assert_approx_eq((circles.radius_nm.at(0) as f64 * 1e-6) as f32, 0.5);
 }
 
 #[test]
@@ -2544,15 +2551,21 @@ M02*";
     assert_eq!(layers[0].circles.x_nm.len(), 1);
     assert_eq!(layers[1].circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + layers[0].circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         10.0,
     );
-    assert_approx_eq((layers[0].circles.radius_nm[0] as f64 * 1e-6) as f32, 2.0);
     assert_approx_eq(
-        ((layers[1].origin_nm[0] + layers[1].circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        (layers[0].circles.radius_nm.at(0) as f64 * 1e-6) as f32,
+        2.0,
+    );
+    assert_approx_eq(
+        ((layers[1].origin_nm[0] + layers[1].circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         10.0,
     );
-    assert_approx_eq((layers[1].circles.radius_nm[0] as f64 * 1e-6) as f32, 1.0);
+    assert_approx_eq(
+        (layers[1].circles.radius_nm.at(0) as f64 * 1e-6) as f32,
+        1.0,
+    );
 }
 
 #[test]
@@ -2582,8 +2595,14 @@ M02*";
     assert!(!layers[1].is_negative);
     assert_eq!(layers[0].circles.x_nm.len(), 1);
     assert_eq!(layers[1].circles.x_nm.len(), 1);
-    assert_approx_eq((layers[0].circles.radius_nm[0] as f64 * 1e-6) as f32, 2.0);
-    assert_approx_eq((layers[1].circles.radius_nm[0] as f64 * 1e-6) as f32, 1.0);
+    assert_approx_eq(
+        (layers[0].circles.radius_nm.at(0) as f64 * 1e-6) as f32,
+        2.0,
+    );
+    assert_approx_eq(
+        (layers[1].circles.radius_nm.at(0) as f64 * 1e-6) as f32,
+        1.0,
+    );
 }
 
 #[test]
@@ -2609,11 +2628,11 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         13.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
 }
@@ -2648,14 +2667,14 @@ M02*",
 
     assert_eq!(arcs.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + arcs.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + arcs.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + arcs.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + arcs.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
-    assert_approx_eq((arcs.radius_nm[0] as f64 * 1e-6) as f32, 2.5);
+    assert_approx_eq((arcs.radius_nm.at(0) as f64 * 1e-6) as f32, 2.5);
     assert!(has_circle_at(&layers[0], 0.0, 2.5, 0.25));
     assert!(has_circle_at(&layers[0], 2.5, 0.0, 0.25));
 }
@@ -2742,14 +2761,14 @@ M02*",
 
     assert_eq!(layer.arcs.x_nm.len(), 1);
     assert_approx_eq(
-        ((layer.origin_nm[0] + layer.arcs.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layer.origin_nm[0] + layer.arcs.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layer.origin_nm[1] + layer.arcs.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layer.origin_nm[1] + layer.arcs.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
-    assert_approx_eq((layer.arcs.radius_nm[0] as f64 * 1e-6) as f32, 1.0);
+    assert_approx_eq((layer.arcs.radius_nm.at(0) as f64 * 1e-6) as f32, 1.0);
     assert_approx_eq(layer.arcs.sweep_angle[0], 2.0 * std::f32::consts::PI);
     assert_eq!(layer.circles.x_nm.len(), 2);
     assert!(has_circle_at(layer, 1.0, 0.0, 0.5));
@@ -2866,7 +2885,7 @@ M02*",
             .lines
             .start_x_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2875,7 +2894,7 @@ M02*",
             .lines
             .start_y_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2884,7 +2903,7 @@ M02*",
             .lines
             .end_x_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![1.0]
     );
@@ -2893,7 +2912,7 @@ M02*",
             .lines
             .end_y_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2902,7 +2921,7 @@ M02*",
             .lines
             .width_nm
             .iter()
-            .map(|&v| (v as f64 * 1e-6) as f32)
+            .map(|v| (v as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![1.0]
     );
@@ -2929,7 +2948,7 @@ M02*",
             .lines
             .start_x_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2938,7 +2957,7 @@ M02*",
             .lines
             .start_y_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2947,7 +2966,7 @@ M02*",
             .lines
             .end_x_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![1.0]
     );
@@ -2956,7 +2975,7 @@ M02*",
             .lines
             .end_y_nm
             .iter()
-            .map(|&v| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2965,7 +2984,7 @@ M02*",
             .lines
             .width_nm
             .iter()
-            .map(|&v| (v as f64 * 1e-6) as f32)
+            .map(|v| (v as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -2990,20 +3009,20 @@ M02*",
     assert!(layer.circles.x_nm.is_empty());
     assert_eq!(layer.arcs.x_nm.len(), 1);
     assert_approx_eq(
-        ((layer.origin_nm[0] + layer.arcs.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layer.origin_nm[0] + layer.arcs.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
     assert_approx_eq(
-        ((layer.origin_nm[1] + layer.arcs.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layer.origin_nm[1] + layer.arcs.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
-    assert_approx_eq((layer.arcs.radius_nm[0] as f64 * 1e-6) as f32, 1.0);
+    assert_approx_eq((layer.arcs.radius_nm.at(0) as f64 * 1e-6) as f32, 1.0);
     assert_eq!(
         layer
             .arcs
             .thickness_nm
             .iter()
-            .map(|&v| (v as f64 * 1e-6) as f32)
+            .map(|v| (v as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         vec![0.0]
     );
@@ -3137,10 +3156,10 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         12.0,
     );
-    assert_approx_eq((circles.radius_nm[0] as f64 * 1e-6) as f32, 1.0);
+    assert_approx_eq((circles.radius_nm.at(0) as f64 * 1e-6) as f32, 1.0);
 }
 
 #[test]
@@ -3181,11 +3200,11 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         1.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.75,
     );
 }
@@ -3208,11 +3227,11 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         -1.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
 }
@@ -3237,11 +3256,11 @@ M02*";
 
     assert_eq!(circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         10.0,
     );
     assert_approx_eq(
-        ((layers[0].origin_nm[1] + circles.y_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[1] + circles.y_nm.at(0)) as f64 * 1e-6) as f32,
         1.0,
     );
 }
@@ -3303,13 +3322,13 @@ D10*X000000Y000000D03*X010000Y000000D03*X020000Y010000D03*M02*",
             .circles
             .x_nm
             .iter()
-            .map(|&v| ((packed[0].origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((packed[0].origin_nm[0] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         per_line[0]
             .circles
             .x_nm
             .iter()
-            .map(|&v| ((per_line[0].origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((per_line[0].origin_nm[0] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>()
     );
     assert_eq!(
@@ -3317,13 +3336,13 @@ D10*X000000Y000000D03*X010000Y000000D03*X020000Y010000D03*M02*",
             .circles
             .y_nm
             .iter()
-            .map(|&v| ((packed[0].origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((packed[0].origin_nm[1] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         per_line[0]
             .circles
             .y_nm
             .iter()
-            .map(|&v| ((per_line[0].origin_nm[1] + v as i64) as f64 * 1e-6) as f32)
+            .map(|v| ((per_line[0].origin_nm[1] + v) as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>()
     );
     assert_eq!(
@@ -3331,13 +3350,13 @@ D10*X000000Y000000D03*X010000Y000000D03*X020000Y010000D03*M02*",
             .circles
             .radius_nm
             .iter()
-            .map(|&v| (v as f64 * 1e-6) as f32)
+            .map(|v| (v as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>(),
         per_line[0]
             .circles
             .radius_nm
             .iter()
-            .map(|&v| (v as f64 * 1e-6) as f32)
+            .map(|v| (v as f64 * 1e-6) as f32)
             .collect::<Vec<f32>>()
     );
 }
@@ -3411,7 +3430,7 @@ D10*X000000Y000000D03*M02*X010000Y000000D03*",
     assert_eq!(layers.len(), 1);
     assert_eq!(layers[0].circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((layers[0].origin_nm[0] + layers[0].circles.x_nm[0] as i64) as f64 * 1e-6) as f32,
+        ((layers[0].origin_nm[0] + layers[0].circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
 }
@@ -3446,8 +3465,7 @@ X010000Y000000D03*",
     assert_eq!(on_next_line.len(), 1);
     assert_eq!(on_next_line[0].circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((on_next_line[0].origin_nm[0] + on_next_line[0].circles.x_nm[0] as i64) as f64 * 1e-6)
-            as f32,
+        ((on_next_line[0].origin_nm[0] + on_next_line[0].circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
 
@@ -3461,8 +3479,7 @@ D10*X000000Y000000D03*M00*X010000Y000000D03*X020000Y000000D03*",
     assert_eq!(on_same_line.len(), 1);
     assert_eq!(on_same_line[0].circles.x_nm.len(), 1);
     assert_approx_eq(
-        ((on_same_line[0].origin_nm[0] + on_same_line[0].circles.x_nm[0] as i64) as f64 * 1e-6)
-            as f32,
+        ((on_same_line[0].origin_nm[0] + on_same_line[0].circles.x_nm.at(0)) as f64 * 1e-6) as f32,
         0.0,
     );
 }
@@ -3691,13 +3708,13 @@ M02*";
             left.circles
                 .x_nm
                 .iter()
-                .map(|&v| ((left.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((left.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>(),
             right
                 .circles
                 .x_nm
                 .iter()
-                .map(|&v| ((right.origin_nm[0] + v as i64) as f64 * 1e-6) as f32)
+                .map(|v| ((right.origin_nm[0] + v) as f64 * 1e-6) as f32)
                 .collect::<Vec<f32>>()
         );
         assert_eq!(left.is_negative, right.is_negative);
@@ -3805,8 +3822,14 @@ M02*";
     let mm_layers = parse_gerber(mm_source).expect("large-offset mm board should parse");
     assert_eq!(mm_layers.len(), 1);
     assert_eq!(mm_layers[0].origin_nm, [5_005_000_000, 3_010_000_000]);
-    assert_eq!(mm_layers[0].circles.x_nm, vec![-5_000_000, 5_000_000]);
-    assert_eq!(mm_layers[0].circles.y_nm, vec![-10_000_000, 10_000_000]);
+    assert_eq!(
+        mm_layers[0].circles.x_nm,
+        vec![-5_000_000, 5_000_000].into()
+    );
+    assert_eq!(
+        mm_layers[0].circles.y_nm,
+        vec![-10_000_000, 10_000_000].into()
+    );
 
     let inch_source = "\
 %FSLAX44Y44*%
@@ -3820,7 +3843,7 @@ M02*";
     assert_eq!(inch_layers.len(), 1);
     assert!(inch_layers[0].origin_nm[0] > 5_000_000_000);
     assert_eq!(
-        inch_layers[0].origin_nm[0] + inch_layers[0].circles.x_nm[0] as i64,
+        inch_layers[0].origin_nm[0] + inch_layers[0].circles.x_nm.at(0),
         5_080_000_000
     );
 }
@@ -3852,8 +3875,35 @@ fn rejects_layer_exceeding_4_29m_span() {
         ],
         path_regions: super::PathRegionsBuilder::empty(),
     }];
-    let err = super::compute_layer_origin_nm(&polarity_layers).unwrap_err();
-    assert!(err.contains("4.29 m"));
+    let (origin, wide) = super::compute_layer_origin_nm(&polarity_layers)
+        .expect("span over 4.29 m should select wide f64 coordinate mode");
+    assert!(wide);
+    assert_eq!(origin, [2_500_000_000, 0]);
+}
+
+#[test]
+fn wide_layer_over_4_29m_parses_with_1nm_precision() {
+    let layers = parse_gerber(
+        "\
+%FSLAX56Y56*%
+%MOMM*%
+%ADD10C,1.0*%
+D10*
+X00000000000Y00000000000D03*
+X05000000001Y00000000000D03*
+M02*",
+    )
+    .expect("5 m Gerber layer should parse via f64 coordinate fallback");
+    assert_eq!(layers.len(), 1);
+    assert!(matches!(
+        layers[0].circles.x_nm,
+        crate::geometry::NmCoords::F64(_)
+    ));
+    assert_eq!(layers[0].origin_nm[0] + layers[0].circles.x_nm.at(0), 0);
+    assert_eq!(
+        layers[0].origin_nm[0] + layers[0].circles.x_nm.at(1),
+        5_000_000_001
+    );
 }
 
 #[test]
@@ -3876,37 +3926,22 @@ M02*",
 
     // Start cap (circles[0]) must match line start_x_nm / start_y_nm to 1 nm
     assert_eq!(
-        layer.origin_nm[0] + layer.lines.start_x_nm[0] as i64,
+        layer.origin_nm[0] + layer.lines.start_x_nm.at(0),
         1_000_000_001
     );
-    assert_eq!(
-        layer.origin_nm[0] + layer.circles.x_nm[0] as i64,
-        1_000_000_001
-    );
-    assert_eq!(
-        layer.origin_nm[1] + layer.circles.y_nm[0] as i64,
-        2_000_000_003
-    );
+    assert_eq!(layer.origin_nm[0] + layer.circles.x_nm.at(0), 1_000_000_001);
+    assert_eq!(layer.origin_nm[1] + layer.circles.y_nm.at(0), 2_000_000_003);
 
     // End cap (circles[1]) must match line end_x_nm to 1 nm
     assert_eq!(
-        layer.origin_nm[0] + layer.lines.end_x_nm[0] as i64,
+        layer.origin_nm[0] + layer.lines.end_x_nm.at(0),
         1_001_000_007
     );
-    assert_eq!(
-        layer.origin_nm[0] + layer.circles.x_nm[1] as i64,
-        1_001_000_007
-    );
+    assert_eq!(layer.origin_nm[0] + layer.circles.x_nm.at(1), 1_001_000_007);
 
     // D03 flash (circles[2]) must preserve exact 1 nm coordinates
-    assert_eq!(
-        layer.origin_nm[0] + layer.circles.x_nm[2] as i64,
-        1_002_000_009
-    );
-    assert_eq!(
-        layer.origin_nm[1] + layer.circles.y_nm[2] as i64,
-        2_000_000_005
-    );
+    assert_eq!(layer.origin_nm[0] + layer.circles.x_nm.at(2), 1_002_000_009);
+    assert_eq!(layer.origin_nm[1] + layer.circles.y_nm.at(2), 2_000_000_005);
 }
 
 #[test]
@@ -3942,20 +3977,20 @@ M02*",
         .expect("block flash should emit arc path region");
 
     assert_eq!(
-        flash_layer.origin_nm[0] + flash_layer.circles.x_nm[0] as i64,
+        flash_layer.origin_nm[0] + flash_layer.circles.x_nm.at(0),
         1_000_000_001
     );
     assert_eq!(
-        flash_layer.origin_nm[1] + flash_layer.circles.y_nm[0] as i64,
+        flash_layer.origin_nm[1] + flash_layer.circles.y_nm.at(0),
         2_000_000_003
     );
     // Sector center (indices 2, 3 in PATH_SECTOR_VERTEX_FLOATS=5) must align to 1 nm
     assert_eq!(
-        region_layer.origin_nm[0] + region_layer.path_regions.sector_vertices_nm[2] as i64,
+        region_layer.origin_nm[0] + region_layer.path_regions.sector_vertices_nm.at(2),
         1_000_000_001
     );
     assert_eq!(
-        region_layer.origin_nm[1] + region_layer.path_regions.sector_vertices_nm[3] as i64,
+        region_layer.origin_nm[1] + region_layer.path_regions.sector_vertices_nm.at(3),
         2_000_000_003
     );
 }

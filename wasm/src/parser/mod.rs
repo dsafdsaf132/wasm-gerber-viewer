@@ -20,8 +20,8 @@ use state::{
 use self::geometry::{arc_curve_bounds, parse_graphic_command, Primitive};
 use crate::geometry::RegionContour;
 use crate::geometry::{
-    Arcs, Boundary, Circles, GerberData, Lines, PathRegions, PathRegionsBuilder, Thermals,
-    TriangleTemplateInstances, Triangles,
+    Arcs, Boundary, Circles, GerberData, Lines, NmCoords, PathRegions, PathRegionsBuilder,
+    Thermals, TriangleTemplateInstances, Triangles, MAX_SAFE_NM_SPAN,
 };
 use crate::interaction::InteractionLayer;
 use crate::util::{format_bytes, format_count};
@@ -415,108 +415,102 @@ fn primitive_is_renderable(primitive: &Primitive) -> bool {
 
 struct TriangleTemplateOutputBuffers {
     vertices: Vec<f32>,
-    instance_x_nm: Vec<i32>,
-    instance_y_nm: Vec<i32>,
+    instance_x_nm: NmCoords,
+    instance_y_nm: NmCoords,
 }
 
 struct PrimitiveOutputBuffers {
+    wide_coords: bool,
     has_triangle_holes: bool,
-    triangle_vertices_nm: Vec<i32>,
-    triangle_hole_x_nm: Vec<i32>,
-    triangle_hole_y_nm: Vec<i32>,
-    triangle_hole_radius_nm: Vec<i32>,
+    triangle_vertices_nm: NmCoords,
+    triangle_hole_x_nm: NmCoords,
+    triangle_hole_y_nm: NmCoords,
+    triangle_hole_radius_nm: NmCoords,
     triangle_templates: Vec<TriangleTemplateOutputBuffers>,
     triangle_template_indices: HashMap<usize, usize>,
     triangle_template_instance_counts: HashMap<usize, usize>,
-    lines_start_x_nm: Vec<i32>,
-    lines_start_y_nm: Vec<i32>,
-    lines_end_x_nm: Vec<i32>,
-    lines_end_y_nm: Vec<i32>,
-    lines_width_nm: Vec<i32>,
+    lines_start_x_nm: NmCoords,
+    lines_start_y_nm: NmCoords,
+    lines_end_x_nm: NmCoords,
+    lines_end_y_nm: NmCoords,
+    lines_width_nm: NmCoords,
     has_circle_holes: bool,
-    circles_x_nm: Vec<i32>,
-    circles_y_nm: Vec<i32>,
-    circles_radius_nm: Vec<i32>,
-    circles_hole_x_nm: Vec<i32>,
-    circles_hole_y_nm: Vec<i32>,
-    circles_hole_radius_nm: Vec<i32>,
-    arcs_x_nm: Vec<i32>,
-    arcs_y_nm: Vec<i32>,
-    arcs_radius_nm: Vec<i32>,
+    circles_x_nm: NmCoords,
+    circles_y_nm: NmCoords,
+    circles_radius_nm: NmCoords,
+    circles_hole_x_nm: NmCoords,
+    circles_hole_y_nm: NmCoords,
+    circles_hole_radius_nm: NmCoords,
+    arcs_x_nm: NmCoords,
+    arcs_y_nm: NmCoords,
+    arcs_radius_nm: NmCoords,
     arcs_start_angle: Vec<f32>,
     arcs_sweep_angle: Vec<f32>,
-    arcs_thickness_nm: Vec<i32>,
-    thermals_x_nm: Vec<i32>,
-    thermals_y_nm: Vec<i32>,
-    thermals_outer_diameter_nm: Vec<i32>,
-    thermals_inner_diameter_nm: Vec<i32>,
-    thermals_gap_thickness_nm: Vec<i32>,
+    arcs_thickness_nm: NmCoords,
+    thermals_x_nm: NmCoords,
+    thermals_y_nm: NmCoords,
+    thermals_outer_diameter_nm: NmCoords,
+    thermals_inner_diameter_nm: NmCoords,
+    thermals_gap_thickness_nm: NmCoords,
     thermals_rotation: Vec<f32>,
 }
 
 impl PrimitiveOutputBuffers {
-    fn reserved_for(counts: &PrimitiveBufferCounts) -> Result<Self, JsValue> {
+    fn reserved_for(counts: &PrimitiveBufferCounts, wide_coords: bool) -> Result<Self, JsValue> {
         let triangle_vertex_values =
             checked_capacity(counts.triangles, 6, "triangle vertex buffer")?;
 
         let mut buffers = Self {
+            wide_coords,
             has_triangle_holes: counts.has_triangle_holes,
-            triangle_vertices_nm: Vec::new(),
-            triangle_hole_x_nm: Vec::new(),
-            triangle_hole_y_nm: Vec::new(),
-            triangle_hole_radius_nm: Vec::new(),
+            triangle_vertices_nm: NmCoords::new(wide_coords),
+            triangle_hole_x_nm: NmCoords::new(wide_coords),
+            triangle_hole_y_nm: NmCoords::new(wide_coords),
+            triangle_hole_radius_nm: NmCoords::new(wide_coords),
             triangle_templates: Vec::new(),
             triangle_template_indices: HashMap::new(),
             triangle_template_instance_counts: counts.triangle_template_instance_counts.clone(),
-            lines_start_x_nm: Vec::new(),
-            lines_start_y_nm: Vec::new(),
-            lines_end_x_nm: Vec::new(),
-            lines_end_y_nm: Vec::new(),
-            lines_width_nm: Vec::new(),
+            lines_start_x_nm: NmCoords::new(wide_coords),
+            lines_start_y_nm: NmCoords::new(wide_coords),
+            lines_end_x_nm: NmCoords::new(wide_coords),
+            lines_end_y_nm: NmCoords::new(wide_coords),
+            lines_width_nm: NmCoords::new(wide_coords),
             has_circle_holes: counts.has_circle_holes,
-            circles_x_nm: Vec::new(),
-            circles_y_nm: Vec::new(),
-            circles_radius_nm: Vec::new(),
-            circles_hole_x_nm: Vec::new(),
-            circles_hole_y_nm: Vec::new(),
-            circles_hole_radius_nm: Vec::new(),
-            arcs_x_nm: Vec::new(),
-            arcs_y_nm: Vec::new(),
-            arcs_radius_nm: Vec::new(),
+            circles_x_nm: NmCoords::new(wide_coords),
+            circles_y_nm: NmCoords::new(wide_coords),
+            circles_radius_nm: NmCoords::new(wide_coords),
+            circles_hole_x_nm: NmCoords::new(wide_coords),
+            circles_hole_y_nm: NmCoords::new(wide_coords),
+            circles_hole_radius_nm: NmCoords::new(wide_coords),
+            arcs_x_nm: NmCoords::new(wide_coords),
+            arcs_y_nm: NmCoords::new(wide_coords),
+            arcs_radius_nm: NmCoords::new(wide_coords),
             arcs_start_angle: Vec::new(),
             arcs_sweep_angle: Vec::new(),
-            arcs_thickness_nm: Vec::new(),
-            thermals_x_nm: Vec::new(),
-            thermals_y_nm: Vec::new(),
-            thermals_outer_diameter_nm: Vec::new(),
-            thermals_inner_diameter_nm: Vec::new(),
-            thermals_gap_thickness_nm: Vec::new(),
+            arcs_thickness_nm: NmCoords::new(wide_coords),
+            thermals_x_nm: NmCoords::new(wide_coords),
+            thermals_y_nm: NmCoords::new(wide_coords),
+            thermals_outer_diameter_nm: NmCoords::new(wide_coords),
+            thermals_inner_diameter_nm: NmCoords::new(wide_coords),
+            thermals_gap_thickness_nm: NmCoords::new(wide_coords),
             thermals_rotation: Vec::new(),
         };
 
-        try_reserve_exact(
-            &mut buffers.triangle_vertices_nm,
-            triangle_vertex_values,
-            "triangle vertex nm buffer",
-        )?;
+        buffers
+            .triangle_vertices_nm
+            .try_reserve_exact(triangle_vertex_values, "triangle vertex nm buffer")?;
         if counts.has_triangle_holes {
             let triangle_vertex_count =
                 checked_capacity(counts.triangles, 3, "triangle hole buffer")?;
-            try_reserve_exact(
-                &mut buffers.triangle_hole_x_nm,
-                triangle_vertex_count,
-                "triangle hole X nm buffer",
-            )?;
-            try_reserve_exact(
-                &mut buffers.triangle_hole_y_nm,
-                triangle_vertex_count,
-                "triangle hole Y nm buffer",
-            )?;
-            try_reserve_exact(
-                &mut buffers.triangle_hole_radius_nm,
-                triangle_vertex_count,
-                "triangle hole radius nm buffer",
-            )?;
+            buffers
+                .triangle_hole_x_nm
+                .try_reserve_exact(triangle_vertex_count, "triangle hole X nm buffer")?;
+            buffers
+                .triangle_hole_y_nm
+                .try_reserve_exact(triangle_vertex_count, "triangle hole Y nm buffer")?;
+            buffers
+                .triangle_hole_radius_nm
+                .try_reserve_exact(triangle_vertex_count, "triangle hole radius nm buffer")?;
         }
         try_reserve_exact(
             &mut buffers.triangle_templates,
@@ -532,72 +526,52 @@ impl PrimitiveOutputBuffers {
                 )
             })?;
 
-        try_reserve_exact(
-            &mut buffers.lines_start_x_nm,
-            counts.lines,
-            "line start X nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.lines_start_y_nm,
-            counts.lines,
-            "line start Y nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.lines_end_x_nm,
-            counts.lines,
-            "line end X nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.lines_end_y_nm,
-            counts.lines,
-            "line end Y nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.lines_width_nm,
-            counts.lines,
-            "line width nm buffer",
-        )?;
+        buffers
+            .lines_start_x_nm
+            .try_reserve_exact(counts.lines, "line start X nm buffer")?;
+        buffers
+            .lines_start_y_nm
+            .try_reserve_exact(counts.lines, "line start Y nm buffer")?;
+        buffers
+            .lines_end_x_nm
+            .try_reserve_exact(counts.lines, "line end X nm buffer")?;
+        buffers
+            .lines_end_y_nm
+            .try_reserve_exact(counts.lines, "line end Y nm buffer")?;
+        buffers
+            .lines_width_nm
+            .try_reserve_exact(counts.lines, "line width nm buffer")?;
 
-        try_reserve_exact(
-            &mut buffers.circles_x_nm,
-            counts.circles,
-            "circle X nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.circles_y_nm,
-            counts.circles,
-            "circle Y nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.circles_radius_nm,
-            counts.circles,
-            "circle radius nm buffer",
-        )?;
+        buffers
+            .circles_x_nm
+            .try_reserve_exact(counts.circles, "circle X nm buffer")?;
+        buffers
+            .circles_y_nm
+            .try_reserve_exact(counts.circles, "circle Y nm buffer")?;
+        buffers
+            .circles_radius_nm
+            .try_reserve_exact(counts.circles, "circle radius nm buffer")?;
         if counts.has_circle_holes {
-            try_reserve_exact(
-                &mut buffers.circles_hole_x_nm,
-                counts.circles,
-                "circle hole X nm buffer",
-            )?;
-            try_reserve_exact(
-                &mut buffers.circles_hole_y_nm,
-                counts.circles,
-                "circle hole Y nm buffer",
-            )?;
-            try_reserve_exact(
-                &mut buffers.circles_hole_radius_nm,
-                counts.circles,
-                "circle hole radius nm buffer",
-            )?;
+            buffers
+                .circles_hole_x_nm
+                .try_reserve_exact(counts.circles, "circle hole X nm buffer")?;
+            buffers
+                .circles_hole_y_nm
+                .try_reserve_exact(counts.circles, "circle hole Y nm buffer")?;
+            buffers
+                .circles_hole_radius_nm
+                .try_reserve_exact(counts.circles, "circle hole radius nm buffer")?;
         }
 
-        try_reserve_exact(&mut buffers.arcs_x_nm, counts.arcs, "arc X nm buffer")?;
-        try_reserve_exact(&mut buffers.arcs_y_nm, counts.arcs, "arc Y nm buffer")?;
-        try_reserve_exact(
-            &mut buffers.arcs_radius_nm,
-            counts.arcs,
-            "arc radius nm buffer",
-        )?;
+        buffers
+            .arcs_x_nm
+            .try_reserve_exact(counts.arcs, "arc X nm buffer")?;
+        buffers
+            .arcs_y_nm
+            .try_reserve_exact(counts.arcs, "arc Y nm buffer")?;
+        buffers
+            .arcs_radius_nm
+            .try_reserve_exact(counts.arcs, "arc radius nm buffer")?;
         try_reserve_exact(
             &mut buffers.arcs_start_angle,
             counts.arcs,
@@ -608,37 +582,25 @@ impl PrimitiveOutputBuffers {
             counts.arcs,
             "arc sweep angle buffer",
         )?;
-        try_reserve_exact(
-            &mut buffers.arcs_thickness_nm,
-            counts.arcs,
-            "arc thickness nm buffer",
-        )?;
+        buffers
+            .arcs_thickness_nm
+            .try_reserve_exact(counts.arcs, "arc thickness nm buffer")?;
 
-        try_reserve_exact(
-            &mut buffers.thermals_x_nm,
-            counts.thermals,
-            "thermal X nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.thermals_y_nm,
-            counts.thermals,
-            "thermal Y nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.thermals_outer_diameter_nm,
-            counts.thermals,
-            "thermal outer diameter nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.thermals_inner_diameter_nm,
-            counts.thermals,
-            "thermal inner diameter nm buffer",
-        )?;
-        try_reserve_exact(
-            &mut buffers.thermals_gap_thickness_nm,
-            counts.thermals,
-            "thermal gap thickness nm buffer",
-        )?;
+        buffers
+            .thermals_x_nm
+            .try_reserve_exact(counts.thermals, "thermal X nm buffer")?;
+        buffers
+            .thermals_y_nm
+            .try_reserve_exact(counts.thermals, "thermal Y nm buffer")?;
+        buffers
+            .thermals_outer_diameter_nm
+            .try_reserve_exact(counts.thermals, "thermal outer diameter nm buffer")?;
+        buffers
+            .thermals_inner_diameter_nm
+            .try_reserve_exact(counts.thermals, "thermal inner diameter nm buffer")?;
+        buffers
+            .thermals_gap_thickness_nm
+            .try_reserve_exact(counts.thermals, "thermal gap thickness nm buffer")?;
         try_reserve_exact(
             &mut buffers.thermals_rotation,
             counts.thermals,
@@ -667,11 +629,21 @@ impl PrimitiveOutputBuffers {
             return Ok(());
         }
 
-        let to_rel_i32 = |coord_nm: i64, origin: i64| -> Result<i32, JsValue> {
-            i32::try_from(coord_nm - origin).map_err(|_| Self::span_overflow_error())
+        let wide = self.wide_coords;
+        let push_rel = |buf: &mut NmCoords, coord_nm: i64, origin: i64| -> Result<(), JsValue> {
+            let rel = coord_nm - origin;
+            if !wide && i32::try_from(rel).is_err() {
+                return Err(Self::span_overflow_error());
+            }
+            buf.push_i64(rel);
+            Ok(())
         };
-        let to_dim_i32 = |dim_nm: i64| -> Result<i32, JsValue> {
-            i32::try_from(dim_nm).map_err(|_| Self::dim_overflow_error())
+        let push_dim = |buf: &mut NmCoords, dim_nm: i64| -> Result<(), JsValue> {
+            if !wide && i32::try_from(dim_nm).is_err() {
+                return Err(Self::dim_overflow_error());
+            }
+            buf.push_i64(dim_nm);
+            Ok(())
         };
 
         match primitive {
@@ -681,22 +653,27 @@ impl PrimitiveOutputBuffers {
                 ..
             } => {
                 for vertex_nm in vertices_nm {
-                    self.triangle_vertices_nm
-                        .push(to_rel_i32(vertex_nm[0], origin_nm[0])?);
-                    self.triangle_vertices_nm
-                        .push(to_rel_i32(vertex_nm[1], origin_nm[1])?);
+                    push_rel(&mut self.triangle_vertices_nm, vertex_nm[0], origin_nm[0])?;
+                    push_rel(&mut self.triangle_vertices_nm, vertex_nm[1], origin_nm[1])?;
                 }
 
                 if self.has_triangle_holes {
                     let (hole_x_nm, hole_y_nm, hole_radius_nm) =
                         Primitive::hole_parts_nm(hole_nm.as_deref());
-                    let hx = to_rel_i32(hole_x_nm, origin_nm[0])?;
-                    let hy = to_rel_i32(hole_y_nm, origin_nm[1])?;
-                    let hr = to_dim_i32(hole_radius_nm)?;
+                    let hx = hole_x_nm - origin_nm[0];
+                    let hy = hole_y_nm - origin_nm[1];
+                    if !wide {
+                        if i32::try_from(hx).is_err() || i32::try_from(hy).is_err() {
+                            return Err(Self::span_overflow_error());
+                        }
+                        if i32::try_from(hole_radius_nm).is_err() {
+                            return Err(Self::dim_overflow_error());
+                        }
+                    }
                     for _ in 0..3 {
-                        self.triangle_hole_x_nm.push(hx);
-                        self.triangle_hole_y_nm.push(hy);
-                        self.triangle_hole_radius_nm.push(hr);
+                        self.triangle_hole_x_nm.push_i64(hx);
+                        self.triangle_hole_y_nm.push_i64(hy);
+                        self.triangle_hole_radius_nm.push_i64(hole_radius_nm);
                     }
                 }
             }
@@ -707,18 +684,15 @@ impl PrimitiveOutputBuffers {
                 hole_nm,
                 ..
             } => {
-                self.circles_x_nm.push(to_rel_i32(x_nm, origin_nm[0])?);
-                self.circles_y_nm.push(to_rel_i32(y_nm, origin_nm[1])?);
-                self.circles_radius_nm.push(to_dim_i32(radius_nm)?);
+                push_rel(&mut self.circles_x_nm, x_nm, origin_nm[0])?;
+                push_rel(&mut self.circles_y_nm, y_nm, origin_nm[1])?;
+                push_dim(&mut self.circles_radius_nm, radius_nm)?;
                 if self.has_circle_holes {
                     let (hole_x_nm, hole_y_nm, hole_radius_nm) =
                         Primitive::hole_parts_nm(hole_nm.as_deref());
-                    self.circles_hole_x_nm
-                        .push(to_rel_i32(hole_x_nm, origin_nm[0])?);
-                    self.circles_hole_y_nm
-                        .push(to_rel_i32(hole_y_nm, origin_nm[1])?);
-                    self.circles_hole_radius_nm
-                        .push(to_dim_i32(hole_radius_nm)?);
+                    push_rel(&mut self.circles_hole_x_nm, hole_x_nm, origin_nm[0])?;
+                    push_rel(&mut self.circles_hole_y_nm, hole_y_nm, origin_nm[1])?;
+                    push_dim(&mut self.circles_hole_radius_nm, hole_radius_nm)?;
                 }
             }
             Primitive::Arc {
@@ -732,10 +706,10 @@ impl PrimitiveOutputBuffers {
             } => {
                 self.arcs_start_angle.push(start_angle);
                 self.arcs_sweep_angle.push(end_angle - start_angle);
-                self.arcs_x_nm.push(to_rel_i32(x_nm, origin_nm[0])?);
-                self.arcs_y_nm.push(to_rel_i32(y_nm, origin_nm[1])?);
-                self.arcs_radius_nm.push(to_dim_i32(radius_nm)?);
-                self.arcs_thickness_nm.push(to_dim_i32(thickness_nm)?);
+                push_rel(&mut self.arcs_x_nm, x_nm, origin_nm[0])?;
+                push_rel(&mut self.arcs_y_nm, y_nm, origin_nm[1])?;
+                push_dim(&mut self.arcs_radius_nm, radius_nm)?;
+                push_dim(&mut self.arcs_thickness_nm, thickness_nm)?;
             }
             Primitive::Line {
                 start_x_nm,
@@ -745,15 +719,11 @@ impl PrimitiveOutputBuffers {
                 width_nm,
                 ..
             } => {
-                self.lines_start_x_nm
-                    .push(to_rel_i32(start_x_nm, origin_nm[0])?);
-                self.lines_start_y_nm
-                    .push(to_rel_i32(start_y_nm, origin_nm[1])?);
-                self.lines_end_x_nm
-                    .push(to_rel_i32(end_x_nm, origin_nm[0])?);
-                self.lines_end_y_nm
-                    .push(to_rel_i32(end_y_nm, origin_nm[1])?);
-                self.lines_width_nm.push(to_dim_i32(width_nm)?);
+                push_rel(&mut self.lines_start_x_nm, start_x_nm, origin_nm[0])?;
+                push_rel(&mut self.lines_start_y_nm, start_y_nm, origin_nm[1])?;
+                push_rel(&mut self.lines_end_x_nm, end_x_nm, origin_nm[0])?;
+                push_rel(&mut self.lines_end_y_nm, end_y_nm, origin_nm[1])?;
+                push_dim(&mut self.lines_width_nm, width_nm)?;
             }
             Primitive::Thermal {
                 rotation,
@@ -765,14 +735,11 @@ impl PrimitiveOutputBuffers {
                 ..
             } => {
                 self.thermals_rotation.push(rotation);
-                self.thermals_x_nm.push(to_rel_i32(x_nm, origin_nm[0])?);
-                self.thermals_y_nm.push(to_rel_i32(y_nm, origin_nm[1])?);
-                self.thermals_outer_diameter_nm
-                    .push(to_dim_i32(outer_diameter_nm)?);
-                self.thermals_inner_diameter_nm
-                    .push(to_dim_i32(inner_diameter_nm)?);
-                self.thermals_gap_thickness_nm
-                    .push(to_dim_i32(gap_thickness_nm)?);
+                push_rel(&mut self.thermals_x_nm, x_nm, origin_nm[0])?;
+                push_rel(&mut self.thermals_y_nm, y_nm, origin_nm[1])?;
+                push_dim(&mut self.thermals_outer_diameter_nm, outer_diameter_nm)?;
+                push_dim(&mut self.thermals_inner_diameter_nm, inner_diameter_nm)?;
+                push_dim(&mut self.thermals_gap_thickness_nm, gap_thickness_nm)?;
             }
             Primitive::TriangleTemplateFlash {
                 template,
@@ -798,15 +765,13 @@ impl PrimitiveOutputBuffers {
                         )?;
                         vertices.extend(template.iter().copied());
 
-                        let mut instance_x_nm = Vec::new();
-                        let mut instance_y_nm = Vec::new();
-                        try_reserve_exact(
-                            &mut instance_x_nm,
+                        let mut instance_x_nm = NmCoords::new(wide);
+                        let mut instance_y_nm = NmCoords::new(wide);
+                        instance_x_nm.try_reserve_exact(
                             expected_instances,
                             "triangle template instance X nm buffer",
                         )?;
-                        try_reserve_exact(
-                            &mut instance_y_nm,
+                        instance_y_nm.try_reserve_exact(
                             expected_instances,
                             "triangle template instance Y nm buffer",
                         )?;
@@ -822,8 +787,8 @@ impl PrimitiveOutputBuffers {
                     };
 
                 let template = &mut self.triangle_templates[template_idx];
-                template.instance_x_nm.push(to_rel_i32(x_nm, origin_nm[0])?);
-                template.instance_y_nm.push(to_rel_i32(y_nm, origin_nm[1])?);
+                push_rel(&mut template.instance_x_nm, x_nm, origin_nm[0])?;
+                push_rel(&mut template.instance_y_nm, y_nm, origin_nm[1])?;
             }
         }
 
@@ -917,14 +882,12 @@ impl PrimitiveOutputBuffers {
         let mut max_x = f32::NEG_INFINITY;
         let mut min_y = f32::INFINITY;
         let mut max_y = f32::NEG_INFINITY;
-        let to_world_x =
-            |x_rel: i32| -> f32 { ((origin_nm[0] + x_rel as i64) as f64 * 1e-6) as f32 };
-        let to_world_y =
-            |y_rel: i32| -> f32 { ((origin_nm[1] + y_rel as i64) as f64 * 1e-6) as f32 };
+        let to_world_x = |x_rel: i64| -> f32 { ((origin_nm[0] + x_rel) as f64 * 1e-6) as f32 };
+        let to_world_y = |y_rel: i64| -> f32 { ((origin_nm[1] + y_rel) as f64 * 1e-6) as f32 };
 
-        for point in self.triangle_vertices_nm.chunks_exact(2) {
-            let x = to_world_x(point[0]);
-            let y = to_world_y(point[1]);
+        for i in 0..(self.triangle_vertices_nm.len() / 2) {
+            let x = to_world_x(self.triangle_vertices_nm.at(i * 2));
+            let y = to_world_y(self.triangle_vertices_nm.at(i * 2 + 1));
             min_x = min_x.min(x);
             max_x = max_x.max(x);
             min_y = min_y.min(y);
@@ -948,8 +911,8 @@ impl PrimitiveOutputBuffers {
             }
 
             for i in 0..template.instance_x_nm.len() {
-                let x = to_world_x(template.instance_x_nm[i]);
-                let y = to_world_y(template.instance_y_nm[i]);
+                let x = to_world_x(template.instance_x_nm.at(i));
+                let y = to_world_y(template.instance_y_nm.at(i));
                 min_x = min_x.min(template_min_x + x);
                 max_x = max_x.max(template_max_x + x);
                 min_y = min_y.min(template_min_y + y);
@@ -958,11 +921,11 @@ impl PrimitiveOutputBuffers {
         }
 
         for i in 0..self.lines_start_x_nm.len() {
-            let sx = to_world_x(self.lines_start_x_nm[i]);
-            let sy = to_world_y(self.lines_start_y_nm[i]);
-            let ex = to_world_x(self.lines_end_x_nm[i]);
-            let ey = to_world_y(self.lines_end_y_nm[i]);
-            let half_width = (self.lines_width_nm[i] as f64 * 0.5e-6) as f32;
+            let sx = to_world_x(self.lines_start_x_nm.at(i));
+            let sy = to_world_y(self.lines_start_y_nm.at(i));
+            let ex = to_world_x(self.lines_end_x_nm.at(i));
+            let ey = to_world_y(self.lines_end_y_nm.at(i));
+            let half_width = (self.lines_width_nm.at(i) as f64 * 0.5e-6) as f32;
             min_x = min_x.min(sx.min(ex) - half_width);
             max_x = max_x.max(sx.max(ex) + half_width);
             min_y = min_y.min(sy.min(ey) - half_width);
@@ -970,9 +933,9 @@ impl PrimitiveOutputBuffers {
         }
 
         for i in 0..self.circles_x_nm.len() {
-            let x = to_world_x(self.circles_x_nm[i]);
-            let y = to_world_y(self.circles_y_nm[i]);
-            let r = (self.circles_radius_nm[i] as f64 * 1e-6) as f32;
+            let x = to_world_x(self.circles_x_nm.at(i));
+            let y = to_world_y(self.circles_y_nm.at(i));
+            let r = (self.circles_radius_nm.at(i) as f64 * 1e-6) as f32;
             min_x = min_x.min(x - r);
             max_x = max_x.max(x + r);
             min_y = min_y.min(y - r);
@@ -980,10 +943,10 @@ impl PrimitiveOutputBuffers {
         }
 
         for i in 0..self.arcs_x_nm.len() {
-            let x = to_world_x(self.arcs_x_nm[i]);
-            let y = to_world_y(self.arcs_y_nm[i]);
-            let r = (self.arcs_radius_nm[i] as f64 * 1e-6) as f32;
-            let t = (self.arcs_thickness_nm[i] as f64 * 1e-6) as f32;
+            let x = to_world_x(self.arcs_x_nm.at(i));
+            let y = to_world_y(self.arcs_y_nm.at(i));
+            let r = (self.arcs_radius_nm.at(i) as f64 * 1e-6) as f32;
+            let t = (self.arcs_thickness_nm.at(i) as f64 * 1e-6) as f32;
             let half_width = t * 0.5;
             let (arc_min_x, arc_max_x, arc_min_y, arc_max_y) = arc_curve_bounds(
                 [x, y],
@@ -998,9 +961,9 @@ impl PrimitiveOutputBuffers {
         }
 
         for i in 0..self.thermals_x_nm.len() {
-            let x = to_world_x(self.thermals_x_nm[i]);
-            let y = to_world_y(self.thermals_y_nm[i]);
-            let r = (self.thermals_outer_diameter_nm[i] as f64 * 0.5e-6) as f32;
+            let x = to_world_x(self.thermals_x_nm.at(i));
+            let y = to_world_y(self.thermals_y_nm.at(i));
+            let r = (self.thermals_outer_diameter_nm.at(i) as f64 * 0.5e-6) as f32;
             min_x = min_x.min(x - r);
             max_x = max_x.max(x + r);
             min_y = min_y.min(y - r);
@@ -1043,9 +1006,10 @@ fn path_regions_boundary(path_regions: &PathRegions, origin_nm: [i64; 2]) -> Opt
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    for point in path_regions.cover_vertices_nm.chunks_exact(2) {
-        let x = ((origin_nm[0] + point[0] as i64) as f64 * 1e-6) as f32;
-        let y = ((origin_nm[1] + point[1] as i64) as f64 * 1e-6) as f32;
+    for i in 0..(path_regions.cover_vertices_nm.len() / 2) {
+        let x = ((origin_nm[0] + path_regions.cover_vertices_nm.at(i * 2)) as f64 * 1e-6) as f32;
+        let y =
+            ((origin_nm[1] + path_regions.cover_vertices_nm.at(i * 2 + 1)) as f64 * 1e-6) as f32;
         min_x = min_x.min(x);
         max_x = max_x.max(x);
         min_y = min_y.min(y);
@@ -1269,7 +1233,7 @@ impl GerberParser {
         // Convert each polarity layer one at a time so parsed Primitive buffers
         // can be dropped as soon as their render buffers are built.
         let polarity_layers = take(&mut self.polarity_layers);
-        let origin_nm =
+        let (origin_nm, wide_coords) =
             compute_layer_origin_nm(&polarity_layers).map_err(|msg| JsValue::from_str(&msg))?;
         let mut gerber_data_layers: Vec<GerberData> = Vec::new();
         let gerber_data_layer_capacity =
@@ -1298,13 +1262,14 @@ impl GerberParser {
             let layer_shapes = layer.primitives.len();
             let path_regions = layer
                 .path_regions
-                .finalize_origin_nm(origin_nm)
+                .finalize_origin_nm(origin_nm, wide_coords)
                 .map_err(|msg| JsValue::from_str(&msg))?;
             let mut gerber_data = Self::primitives_to_gerber_data(
                 layer.primitives,
                 path_regions,
                 layer.polarity == Polarity::Negative,
                 origin_nm,
+                wide_coords,
             )?;
             // Between polarity layers, because counting inside the loop that
             // moves the shapes would slow it down, and only after a step of
@@ -1345,10 +1310,11 @@ impl GerberParser {
         path_regions: PathRegions,
         is_negative: bool,
         origin_nm: [i64; 2],
+        wide_coords: bool,
     ) -> Result<Vec<GerberData>, JsValue> {
         let counts = SplitPrimitiveBufferCounts::from_primitives(&primitives);
-        let mut plain_buffers = PrimitiveOutputBuffers::reserved_for(&counts.plain)?;
-        let mut holed_buffers = PrimitiveOutputBuffers::reserved_for(&counts.holed)?;
+        let mut plain_buffers = PrimitiveOutputBuffers::reserved_for(&counts.plain, wide_coords)?;
+        let mut holed_buffers = PrimitiveOutputBuffers::reserved_for(&counts.holed, wide_coords)?;
 
         for primitive in primitives {
             if primitive_has_hole(&primitive) {
@@ -1386,12 +1352,13 @@ impl GerberParser {
     }
 }
 
-fn compute_layer_origin_nm(polarity_layers: &[PolarityLayer]) -> Result<[i64; 2], String> {
+fn compute_layer_origin_nm(polarity_layers: &[PolarityLayer]) -> Result<([i64; 2], bool), String> {
     let mut min_x = i64::MAX;
     let mut max_x = i64::MIN;
     let mut min_y = i64::MAX;
     let mut max_y = i64::MIN;
     let mut has_coords = false;
+    let mut has_wide_dim = false;
 
     let mut include_point = |x: i64, y: i64| {
         has_coords = true;
@@ -1415,24 +1382,60 @@ fn compute_layer_origin_nm(polarity_layers: &[PolarityLayer]) -> Result<[i64; 2]
                     for v in vertices_nm {
                         include_point(v[0], v[1]);
                     }
-                    if let Some(&[hx, hy, _]) = hole_nm.as_deref() {
+                    if let Some(&[hx, hy, hr]) = hole_nm.as_deref() {
                         include_point(hx, hy);
+                        if i32::try_from(hr).is_err() {
+                            has_wide_dim = true;
+                        }
                     }
                 }
                 Primitive::Circle {
                     x_nm,
                     y_nm,
+                    radius_nm,
                     hole_nm,
                     ..
                 } => {
                     include_point(*x_nm, *y_nm);
-                    if let Some(&[hx, hy, _]) = hole_nm.as_deref() {
+                    if i32::try_from(*radius_nm).is_err() {
+                        has_wide_dim = true;
+                    }
+                    if let Some(&[hx, hy, hr]) = hole_nm.as_deref() {
                         include_point(hx, hy);
+                        if i32::try_from(hr).is_err() {
+                            has_wide_dim = true;
+                        }
                     }
                 }
-                Primitive::Arc { x_nm, y_nm, .. }
-                | Primitive::Thermal { x_nm, y_nm, .. }
-                | Primitive::TriangleTemplateFlash { x_nm, y_nm, .. } => {
+                Primitive::Arc {
+                    x_nm,
+                    y_nm,
+                    radius_nm,
+                    thickness_nm,
+                    ..
+                } => {
+                    include_point(*x_nm, *y_nm);
+                    if i32::try_from(*radius_nm).is_err() || i32::try_from(*thickness_nm).is_err() {
+                        has_wide_dim = true;
+                    }
+                }
+                Primitive::Thermal {
+                    x_nm,
+                    y_nm,
+                    outer_diameter_nm,
+                    inner_diameter_nm,
+                    gap_thickness_nm,
+                    ..
+                } => {
+                    include_point(*x_nm, *y_nm);
+                    if i32::try_from(*outer_diameter_nm).is_err()
+                        || i32::try_from(*inner_diameter_nm).is_err()
+                        || i32::try_from(*gap_thickness_nm).is_err()
+                    {
+                        has_wide_dim = true;
+                    }
+                }
+                Primitive::TriangleTemplateFlash { x_nm, y_nm, .. } => {
                     include_point(*x_nm, *y_nm);
                 }
                 Primitive::Line {
@@ -1440,10 +1443,14 @@ fn compute_layer_origin_nm(polarity_layers: &[PolarityLayer]) -> Result<[i64; 2]
                     start_y_nm,
                     end_x_nm,
                     end_y_nm,
+                    width_nm,
                     ..
                 } => {
                     include_point(*start_x_nm, *start_y_nm);
                     include_point(*end_x_nm, *end_y_nm);
+                    if i32::try_from(*width_nm).is_err() {
+                        has_wide_dim = true;
+                    }
                 }
             }
         }
@@ -1464,25 +1471,28 @@ fn compute_layer_origin_nm(polarity_layers: &[PolarityLayer]) -> Result<[i64; 2]
         {
             include_point(vertex[0], vertex[1]);
             include_point(vertex[2], vertex[3]);
+            if i32::try_from(vertex[4]).is_err() {
+                has_wide_dim = true;
+            }
         }
     }
 
     if !has_coords {
-        return Ok([0, 0]);
+        return Ok(([0, 0], false));
     }
 
     let span_x = max_x.saturating_sub(min_x);
     let span_y = max_y.saturating_sub(min_y);
-    if span_x > u32::MAX as i64 || span_y > u32::MAX as i64 {
+    if span_x > MAX_SAFE_NM_SPAN || span_y > MAX_SAFE_NM_SPAN {
         return Err(
-            "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates"
-                .to_string(),
+            "Layer dimensions exceed maximum supported span for nanometer coordinates".to_string(),
         );
     }
 
+    let wide_coords = has_wide_dim || span_x > u32::MAX as i64 || span_y > u32::MAX as i64;
     let origin_x = min_x + ((span_x + 1) / 2);
     let origin_y = min_y + ((span_y + 1) / 2);
-    Ok([origin_x, origin_y])
+    Ok(([origin_x, origin_y], wide_coords))
 }
 
 fn parse_command(

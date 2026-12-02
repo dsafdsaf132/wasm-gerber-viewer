@@ -1,7 +1,292 @@
 use crate::geometry::{RegionContour, RegionSegment};
 use crate::util::checked_u32_len;
-use js_sys::{Array, Float32Array, Int32Array, Object, Reflect, Uint32Array};
+use js_sys::{Array, Float32Array, Float64Array, Int32Array, Object, Reflect, Uint32Array};
 use wasm_bindgen::prelude::*;
+
+pub(crate) const MAX_SAFE_NM_SPAN: i64 = 1_i64 << 53;
+const EXACT_F32_NM_LIMIT_I64: i64 = 16_777_216;
+
+/// Nanometer coordinate/dimension buffer: compact `i32` (`Int32Array`) for normal
+/// layers (`span <= 4.29 m`), with automatic `f64` (`Float64Array`) fallback for
+/// wide layers (`span > 4.29 m`) preserving exact 1 nm integers up to `±2^53 nm`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NmCoords {
+    I32(Vec<i32>),
+    F64(Vec<f64>),
+}
+
+impl Default for NmCoords {
+    fn default() -> Self {
+        Self::I32(Vec::new())
+    }
+}
+
+impl From<Vec<i32>> for NmCoords {
+    fn from(values: Vec<i32>) -> Self {
+        Self::I32(values)
+    }
+}
+
+impl From<Vec<f64>> for NmCoords {
+    fn from(values: Vec<f64>) -> Self {
+        Self::F64(values)
+    }
+}
+
+impl NmCoords {
+    pub fn empty() -> Self {
+        Self::I32(Vec::new())
+    }
+
+    pub fn new(wide: bool) -> Self {
+        if wide {
+            Self::F64(Vec::new())
+        } else {
+            Self::I32(Vec::new())
+        }
+    }
+
+    pub fn with_capacity(wide: bool, capacity: usize) -> Self {
+        if wide {
+            Self::F64(Vec::with_capacity(capacity))
+        } else {
+            Self::I32(Vec::with_capacity(capacity))
+        }
+    }
+
+    pub(crate) fn try_reserve_exact(
+        &mut self,
+        additional: usize,
+        context: &str,
+    ) -> Result<(), JsValue> {
+        let failed = match self {
+            Self::I32(v) => v.try_reserve_exact(additional).is_err(),
+            Self::F64(v) => v.try_reserve_exact(additional).is_err(),
+        };
+        if failed {
+            Err(JsValue::from_str(&format!(
+                "Gerber file is too large to parse: not enough memory for {context} ({additional} entries)"
+            )))
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        match self {
+            Self::I32(v) => v.len(),
+            Self::F64(v) => v.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn at(&self, index: usize) -> i64 {
+        match self {
+            Self::I32(v) => v[index] as i64,
+            Self::F64(v) => v[index] as i64,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn iter(&self) -> impl Iterator<Item = i64> + '_ {
+        (0..self.len()).map(move |i| self.at(i))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn chunks_exact(&self, chunk_size: usize) -> impl Iterator<Item = Vec<i64>> + '_ {
+        (0..self.len() / chunk_size).map(move |chunk_idx| {
+            let start = chunk_idx * chunk_size;
+            (start..start + chunk_size).map(|i| self.at(i)).collect()
+        })
+    }
+
+    pub(crate) fn push_i64(&mut self, value: i64) {
+        match self {
+            Self::I32(v) => v.push(value as i32),
+            Self::F64(v) => v.push(value as f64),
+        }
+    }
+
+    pub fn from_f32_mm_slice(values: &[f32]) -> Self {
+        Self::I32(
+            values
+                .iter()
+                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
+                .collect(),
+        )
+    }
+
+    pub fn to_f32_vec(&self) -> Vec<f32> {
+        match self {
+            Self::I32(v) => v.iter().map(|&x| x as f32).collect(),
+            Self::F64(v) => v.iter().map(|&x| x as f32).collect(),
+        }
+    }
+
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
+        match self {
+            Self::I32(values) => i32_vec_into_js(values),
+            Self::F64(values) => f64_vec_into_js(values),
+        }
+    }
+
+    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+        match self {
+            Self::I32(values) => i32_slice_to_js(values),
+            Self::F64(values) => f64_slice_to_js(values),
+        }
+    }
+
+    pub(crate) fn from_js(value: &JsValue, key: &str) -> Result<Self, JsValue> {
+        match get_property(value, key) {
+            Ok(prop) if !prop.is_undefined() && !prop.is_null() => {
+                if let Some(arr) = prop.dyn_ref::<Float64Array>() {
+                    Ok(Self::F64(arr.to_vec()))
+                } else {
+                    Ok(Self::I32(Int32Array::new(&prop).to_vec()))
+                }
+            }
+            _ => Ok(Self::empty()),
+        }
+    }
+
+    #[inline]
+    fn split_i64_hi_lo(v: i64) -> (f32, f32) {
+        let hi = v as f32;
+        let lo = (v as f64 - hi as f64) as f32;
+        (hi, lo)
+    }
+
+    pub(crate) fn split_slice_hi_lo(&self) -> (Vec<f32>, Option<Vec<f32>>) {
+        let len = self.len();
+        let mut hi = Vec::with_capacity(len);
+        let mut needs_lo = false;
+        for i in 0..len {
+            let v = self.at(i);
+            hi.push(v as f32);
+            if v.saturating_abs() > EXACT_F32_NM_LIMIT_I64 {
+                needs_lo = true;
+            }
+        }
+        if !needs_lo {
+            return (hi, None);
+        }
+        let mut lo = Vec::with_capacity(len);
+        for (i, &h) in hi.iter().enumerate() {
+            let v = self.at(i);
+            lo.push((v as f64 - h as f64) as f32);
+        }
+        (hi, Some(lo))
+    }
+
+    pub(crate) fn split_pairs_hi_lo(x: &Self, y: &Self) -> (Vec<f32>, Option<Vec<f32>>) {
+        let len = x.len().min(y.len());
+        let mut hi = Vec::with_capacity(len * 2);
+        let mut needs_lo = false;
+        for i in 0..len {
+            let vx = x.at(i);
+            let vy = y.at(i);
+            hi.push(vx as f32);
+            hi.push(vy as f32);
+            if vx.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || vy.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+            {
+                needs_lo = true;
+            }
+        }
+        if !needs_lo {
+            return (hi, None);
+        }
+        let mut lo = Vec::with_capacity(len * 2);
+        for (i, h) in hi.chunks_exact(2).enumerate() {
+            let (_, lx) = Self::split_i64_hi_lo(x.at(i));
+            let (_, ly) = Self::split_i64_hi_lo(y.at(i));
+            let _ = h;
+            lo.push(lx);
+            lo.push(ly);
+        }
+        (hi, Some(lo))
+    }
+
+    pub(crate) fn split_quads_hi_lo(
+        sx: &Self,
+        sy: &Self,
+        ex: &Self,
+        ey: &Self,
+    ) -> (Vec<f32>, Option<Vec<f32>>) {
+        let len = sx.len().min(sy.len()).min(ex.len()).min(ey.len());
+        let mut hi = Vec::with_capacity(len * 4);
+        let mut needs_lo = false;
+        for i in 0..len {
+            let (vsx, vsy, vex, vey) = (sx.at(i), sy.at(i), ex.at(i), ey.at(i));
+            hi.push(vsx as f32);
+            hi.push(vsy as f32);
+            hi.push(vex as f32);
+            hi.push(vey as f32);
+            if vsx.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || vsy.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || vex.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || vey.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+            {
+                needs_lo = true;
+            }
+        }
+        if !needs_lo {
+            return (hi, None);
+        }
+        let mut lo = Vec::with_capacity(len * 4);
+        for (i, h) in (0..len).zip(hi.chunks_exact(4)) {
+            lo.push((sx.at(i) as f64 - h[0] as f64) as f32);
+            lo.push((sy.at(i) as f64 - h[1] as f64) as f32);
+            lo.push((ex.at(i) as f64 - h[2] as f64) as f32);
+            lo.push((ey.at(i) as f64 - h[3] as f64) as f32);
+        }
+        (hi, Some(lo))
+    }
+
+    pub(crate) fn split_path_sector_hi_lo(&self) -> (Vec<f32>, Option<Vec<f32>>) {
+        let vertex_count = self.len() / PATH_SECTOR_VERTEX_FLOATS;
+        let mut hi = Vec::with_capacity(vertex_count * PATH_SECTOR_VERTEX_FLOATS);
+        let mut needs_lo = false;
+        for idx in 0..vertex_count {
+            let base = idx * PATH_SECTOR_VERTEX_FLOATS;
+            let (v0, v1, v2, v3, v4) = (
+                self.at(base),
+                self.at(base + 1),
+                self.at(base + 2),
+                self.at(base + 3),
+                self.at(base + 4),
+            );
+            hi.push(v0 as f32);
+            hi.push(v1 as f32);
+            hi.push(v2 as f32);
+            hi.push(v3 as f32);
+            hi.push(v4 as f32);
+            if v0.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || v1.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || v2.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+                || v3.saturating_abs() > EXACT_F32_NM_LIMIT_I64
+            {
+                needs_lo = true;
+            }
+        }
+        if !needs_lo {
+            return (hi, None);
+        }
+        let mut lo = Vec::with_capacity(vertex_count * 4);
+        for (idx, hi_chunk) in (0..vertex_count).zip(hi.chunks_exact(PATH_SECTOR_VERTEX_FLOATS)) {
+            let base = idx * PATH_SECTOR_VERTEX_FLOATS;
+            lo.push((self.at(base) as f64 - hi_chunk[0] as f64) as f32);
+            lo.push((self.at(base + 1) as f64 - hi_chunk[1] as f64) as f32);
+            lo.push((self.at(base + 2) as f64 - hi_chunk[2] as f64) as f32);
+            lo.push((self.at(base + 3) as f64 - hi_chunk[3] as f64) as f32);
+        }
+        (hi, Some(lo))
+    }
+}
 
 fn set_property(object: &Object, key: &str, value: &JsValue) -> Result<(), JsValue> {
     Reflect::set(object, &JsValue::from_str(key), value)
@@ -28,17 +313,24 @@ fn f32_array_from_js(value: &JsValue, key: &str) -> Result<Vec<f32>, JsValue> {
     Ok(Float32Array::new(&get_property(value, key)?).to_vec())
 }
 
-fn i32_vec_into_js(values: Vec<i32>) -> Result<JsValue, JsValue> {
+fn i32_slice_to_js(values: &[i32]) -> Result<JsValue, JsValue> {
     let array = Int32Array::new_with_length(typed_array_length(values.len())?);
-    array.copy_from(&values);
+    array.copy_from(values);
     Ok(array.into())
 }
 
-fn i32_array_from_js(value: &JsValue, key: &str) -> Result<Vec<i32>, JsValue> {
-    match get_property(value, key) {
-        Ok(prop) if !prop.is_undefined() && !prop.is_null() => Ok(Int32Array::new(&prop).to_vec()),
-        _ => Ok(Vec::new()),
-    }
+fn i32_vec_into_js(values: Vec<i32>) -> Result<JsValue, JsValue> {
+    i32_slice_to_js(&values)
+}
+
+fn f64_slice_to_js(values: &[f64]) -> Result<JsValue, JsValue> {
+    let array = Float64Array::new_with_length(typed_array_length(values.len())?);
+    array.copy_from(values);
+    Ok(array.into())
+}
+
+fn f64_vec_into_js(values: Vec<f64>) -> Result<JsValue, JsValue> {
+    f64_slice_to_js(&values)
 }
 
 fn u32_vec_into_js(values: Vec<u32>) -> Result<JsValue, JsValue> {
@@ -79,10 +371,10 @@ fn usize_property_from_js(value: &JsValue, key: &str) -> Result<usize, JsValue> 
 
 /// Triangle mesh data structure
 pub struct Triangles {
-    pub(crate) vertices_nm: Vec<i32>,
-    pub(crate) hole_x_nm: Vec<i32>,
-    pub(crate) hole_y_nm: Vec<i32>,
-    pub(crate) hole_radius_nm: Vec<i32>,
+    pub(crate) vertices_nm: NmCoords,
+    pub(crate) hole_x_nm: NmCoords,
+    pub(crate) hole_y_nm: NmCoords,
+    pub(crate) hole_radius_nm: NmCoords,
 }
 
 impl Triangles {
@@ -92,59 +384,50 @@ impl Triangles {
         hole_y: Vec<f32>,
         hole_radius: Vec<f32>,
     ) -> Triangles {
-        let to_nm = |vals: &[f32]| -> Vec<i32> {
-            vals.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         Triangles {
-            vertices_nm: to_nm(&vertices),
-            hole_x_nm: to_nm(&hole_x),
-            hole_y_nm: to_nm(&hole_y),
-            hole_radius_nm: to_nm(&hole_radius),
+            vertices_nm: NmCoords::from_f32_mm_slice(&vertices),
+            hole_x_nm: NmCoords::from_f32_mm_slice(&hole_x),
+            hole_y_nm: NmCoords::from_f32_mm_slice(&hole_y),
+            hole_radius_nm: NmCoords::from_f32_mm_slice(&hole_radius),
         }
     }
 
     pub fn new_with_nm(
-        vertices_nm: Vec<i32>,
-        hole_x_nm: Vec<i32>,
-        hole_y_nm: Vec<i32>,
-        hole_radius_nm: Vec<i32>,
+        vertices_nm: impl Into<NmCoords>,
+        hole_x_nm: impl Into<NmCoords>,
+        hole_y_nm: impl Into<NmCoords>,
+        hole_radius_nm: impl Into<NmCoords>,
     ) -> Triangles {
         Triangles {
-            vertices_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            vertices_nm: vertices_nm.into(),
+            hole_x_nm: hole_x_nm.into(),
+            hole_y_nm: hole_y_nm.into(),
+            hole_radius_nm: hole_radius_nm.into(),
         }
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
-        self.vertices_nm = Vec::new();
-        self.hole_x_nm = Vec::new();
-        self.hole_y_nm = Vec::new();
-        self.hole_radius_nm = Vec::new();
+        self.vertices_nm = NmCoords::empty();
+        self.hole_x_nm = NmCoords::empty();
+        self.hole_y_nm = NmCoords::empty();
+        self.hole_radius_nm = NmCoords::empty();
     }
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "vertices", &i32_vec_into_js(self.vertices_nm)?)?;
-        set_property(&object, "holeX", &i32_vec_into_js(self.hole_x_nm)?)?;
-        set_property(&object, "holeY", &i32_vec_into_js(self.hole_y_nm)?)?;
-        set_property(
-            &object,
-            "holeRadius",
-            &i32_vec_into_js(self.hole_radius_nm)?,
-        )?;
+        set_property(&object, "vertices", &self.vertices_nm.into_js()?)?;
+        set_property(&object, "holeX", &self.hole_x_nm.into_js()?)?;
+        set_property(&object, "holeY", &self.hole_y_nm.into_js()?)?;
+        set_property(&object, "holeRadius", &self.hole_radius_nm.into_js()?)?;
         Ok(object.into())
     }
 
     pub(crate) fn from_js(value: &JsValue) -> Result<Triangles, JsValue> {
         Ok(Triangles::new_with_nm(
-            i32_array_from_js(value, "vertices")?,
-            i32_array_from_js(value, "holeX")?,
-            i32_array_from_js(value, "holeY")?,
-            i32_array_from_js(value, "holeRadius")?,
+            NmCoords::from_js(value, "vertices")?,
+            NmCoords::from_js(value, "holeX")?,
+            NmCoords::from_js(value, "holeY")?,
+            NmCoords::from_js(value, "holeRadius")?,
         ))
     }
 }
@@ -152,8 +435,8 @@ impl Triangles {
 /// Triangle mesh template rendered at many flash positions.
 pub struct TriangleTemplateInstances {
     pub(crate) vertices: Vec<f32>,
-    pub(crate) instance_x_nm: Vec<i32>,
-    pub(crate) instance_y_nm: Vec<i32>,
+    pub(crate) instance_x_nm: NmCoords,
+    pub(crate) instance_y_nm: NmCoords,
 }
 
 impl TriangleTemplateInstances {
@@ -162,60 +445,55 @@ impl TriangleTemplateInstances {
         instance_x: Vec<f32>,
         instance_y: Vec<f32>,
     ) -> TriangleTemplateInstances {
-        let to_nm = |vals: &[f32]| -> Vec<i32> {
-            vals.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         TriangleTemplateInstances {
             vertices,
-            instance_x_nm: to_nm(&instance_x),
-            instance_y_nm: to_nm(&instance_y),
+            instance_x_nm: NmCoords::from_f32_mm_slice(&instance_x),
+            instance_y_nm: NmCoords::from_f32_mm_slice(&instance_y),
         }
     }
 
     pub fn new_with_nm(
         vertices: Vec<f32>,
-        instance_x_nm: Vec<i32>,
-        instance_y_nm: Vec<i32>,
+        instance_x_nm: impl Into<NmCoords>,
+        instance_y_nm: impl Into<NmCoords>,
     ) -> TriangleTemplateInstances {
         TriangleTemplateInstances {
             vertices,
-            instance_x_nm,
-            instance_y_nm,
+            instance_x_nm: instance_x_nm.into(),
+            instance_y_nm: instance_y_nm.into(),
         }
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
         self.vertices = Vec::new();
-        self.instance_x_nm = Vec::new();
-        self.instance_y_nm = Vec::new();
+        self.instance_x_nm = NmCoords::empty();
+        self.instance_y_nm = NmCoords::empty();
     }
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
         set_property(&object, "vertices", &f32_vec_into_js(self.vertices)?)?;
-        set_property(&object, "instanceX", &i32_vec_into_js(self.instance_x_nm)?)?;
-        set_property(&object, "instanceY", &i32_vec_into_js(self.instance_y_nm)?)?;
+        set_property(&object, "instanceX", &self.instance_x_nm.into_js()?)?;
+        set_property(&object, "instanceY", &self.instance_y_nm.into_js()?)?;
         Ok(object.into())
     }
 
     pub(crate) fn from_js(value: &JsValue) -> Result<TriangleTemplateInstances, JsValue> {
         Ok(TriangleTemplateInstances::new_with_nm(
             f32_array_from_js(value, "vertices")?,
-            i32_array_from_js(value, "instanceX")?,
-            i32_array_from_js(value, "instanceY")?,
+            NmCoords::from_js(value, "instanceX")?,
+            NmCoords::from_js(value, "instanceY")?,
         ))
     }
 }
 
 /// Instanced straight line body rendered between two round caps.
 pub struct Lines {
-    pub(crate) start_x_nm: Vec<i32>,
-    pub(crate) start_y_nm: Vec<i32>,
-    pub(crate) end_x_nm: Vec<i32>,
-    pub(crate) end_y_nm: Vec<i32>,
-    pub(crate) width_nm: Vec<i32>,
+    pub(crate) start_x_nm: NmCoords,
+    pub(crate) start_y_nm: NmCoords,
+    pub(crate) end_x_nm: NmCoords,
+    pub(crate) end_y_nm: NmCoords,
+    pub(crate) width_nm: NmCoords,
 }
 
 impl Lines {
@@ -226,73 +504,68 @@ impl Lines {
         end_y: Vec<f32>,
         width: Vec<f32>,
     ) -> Lines {
-        let to_nm = |vals: &[f32]| -> Vec<i32> {
-            vals.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         Lines {
-            start_x_nm: to_nm(&start_x),
-            start_y_nm: to_nm(&start_y),
-            end_x_nm: to_nm(&end_x),
-            end_y_nm: to_nm(&end_y),
-            width_nm: to_nm(&width),
+            start_x_nm: NmCoords::from_f32_mm_slice(&start_x),
+            start_y_nm: NmCoords::from_f32_mm_slice(&start_y),
+            end_x_nm: NmCoords::from_f32_mm_slice(&end_x),
+            end_y_nm: NmCoords::from_f32_mm_slice(&end_y),
+            width_nm: NmCoords::from_f32_mm_slice(&width),
         }
     }
 
     pub fn new_with_nm(
-        start_x_nm: Vec<i32>,
-        start_y_nm: Vec<i32>,
-        end_x_nm: Vec<i32>,
-        end_y_nm: Vec<i32>,
-        width_nm: Vec<i32>,
+        start_x_nm: impl Into<NmCoords>,
+        start_y_nm: impl Into<NmCoords>,
+        end_x_nm: impl Into<NmCoords>,
+        end_y_nm: impl Into<NmCoords>,
+        width_nm: impl Into<NmCoords>,
     ) -> Lines {
         Lines {
-            start_x_nm,
-            start_y_nm,
-            end_x_nm,
-            end_y_nm,
-            width_nm,
+            start_x_nm: start_x_nm.into(),
+            start_y_nm: start_y_nm.into(),
+            end_x_nm: end_x_nm.into(),
+            end_y_nm: end_y_nm.into(),
+            width_nm: width_nm.into(),
         }
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
-        self.start_x_nm = Vec::new();
-        self.start_y_nm = Vec::new();
-        self.end_x_nm = Vec::new();
-        self.end_y_nm = Vec::new();
-        self.width_nm = Vec::new();
+        self.start_x_nm = NmCoords::empty();
+        self.start_y_nm = NmCoords::empty();
+        self.end_x_nm = NmCoords::empty();
+        self.end_y_nm = NmCoords::empty();
+        self.width_nm = NmCoords::empty();
     }
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "startX", &i32_vec_into_js(self.start_x_nm)?)?;
-        set_property(&object, "startY", &i32_vec_into_js(self.start_y_nm)?)?;
-        set_property(&object, "endX", &i32_vec_into_js(self.end_x_nm)?)?;
-        set_property(&object, "endY", &i32_vec_into_js(self.end_y_nm)?)?;
-        set_property(&object, "width", &i32_vec_into_js(self.width_nm)?)?;
+        set_property(&object, "startX", &self.start_x_nm.into_js()?)?;
+        set_property(&object, "startY", &self.start_y_nm.into_js()?)?;
+        set_property(&object, "endX", &self.end_x_nm.into_js()?)?;
+        set_property(&object, "endY", &self.end_y_nm.into_js()?)?;
+        set_property(&object, "width", &self.width_nm.into_js()?)?;
         Ok(object.into())
     }
 
     pub(crate) fn from_js(value: &JsValue) -> Result<Lines, JsValue> {
         Ok(Lines::new_with_nm(
-            i32_array_from_js(value, "startX")?,
-            i32_array_from_js(value, "startY")?,
-            i32_array_from_js(value, "endX")?,
-            i32_array_from_js(value, "endY")?,
-            i32_array_from_js(value, "width")?,
+            NmCoords::from_js(value, "startX")?,
+            NmCoords::from_js(value, "startY")?,
+            NmCoords::from_js(value, "endX")?,
+            NmCoords::from_js(value, "endY")?,
+            NmCoords::from_js(value, "width")?,
         ))
     }
 }
 
 /// Circle primitive data structure
 pub struct Circles {
-    pub(crate) x_nm: Vec<i32>,
-    pub(crate) y_nm: Vec<i32>,
-    pub(crate) radius_nm: Vec<i32>,
-    pub(crate) hole_x_nm: Vec<i32>,
-    pub(crate) hole_y_nm: Vec<i32>,
-    pub(crate) hole_radius_nm: Vec<i32>,
+    pub(crate) x_nm: NmCoords,
+    pub(crate) y_nm: NmCoords,
+    pub(crate) radius_nm: NmCoords,
+    pub(crate) hole_x_nm: NmCoords,
+    pub(crate) hole_y_nm: NmCoords,
+    pub(crate) hole_radius_nm: NmCoords,
 }
 
 impl Circles {
@@ -304,83 +577,74 @@ impl Circles {
         hole_y: Vec<f32>,
         hole_radius: Vec<f32>,
     ) -> Circles {
-        let to_nm = |vals: &[f32]| -> Vec<i32> {
-            vals.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         Circles {
-            x_nm: to_nm(&x),
-            y_nm: to_nm(&y),
-            radius_nm: to_nm(&radius),
-            hole_x_nm: to_nm(&hole_x),
-            hole_y_nm: to_nm(&hole_y),
-            hole_radius_nm: to_nm(&hole_radius),
+            x_nm: NmCoords::from_f32_mm_slice(&x),
+            y_nm: NmCoords::from_f32_mm_slice(&y),
+            radius_nm: NmCoords::from_f32_mm_slice(&radius),
+            hole_x_nm: NmCoords::from_f32_mm_slice(&hole_x),
+            hole_y_nm: NmCoords::from_f32_mm_slice(&hole_y),
+            hole_radius_nm: NmCoords::from_f32_mm_slice(&hole_radius),
         }
     }
 
     pub fn new_with_nm(
-        x_nm: Vec<i32>,
-        y_nm: Vec<i32>,
-        radius_nm: Vec<i32>,
-        hole_x_nm: Vec<i32>,
-        hole_y_nm: Vec<i32>,
-        hole_radius_nm: Vec<i32>,
+        x_nm: impl Into<NmCoords>,
+        y_nm: impl Into<NmCoords>,
+        radius_nm: impl Into<NmCoords>,
+        hole_x_nm: impl Into<NmCoords>,
+        hole_y_nm: impl Into<NmCoords>,
+        hole_radius_nm: impl Into<NmCoords>,
     ) -> Circles {
         Circles {
-            x_nm,
-            y_nm,
-            radius_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            x_nm: x_nm.into(),
+            y_nm: y_nm.into(),
+            radius_nm: radius_nm.into(),
+            hole_x_nm: hole_x_nm.into(),
+            hole_y_nm: hole_y_nm.into(),
+            hole_radius_nm: hole_radius_nm.into(),
         }
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
-        self.x_nm = Vec::new();
-        self.y_nm = Vec::new();
-        self.radius_nm = Vec::new();
-        self.hole_x_nm = Vec::new();
-        self.hole_y_nm = Vec::new();
-        self.hole_radius_nm = Vec::new();
+        self.x_nm = NmCoords::empty();
+        self.y_nm = NmCoords::empty();
+        self.radius_nm = NmCoords::empty();
+        self.hole_x_nm = NmCoords::empty();
+        self.hole_y_nm = NmCoords::empty();
+        self.hole_radius_nm = NmCoords::empty();
     }
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "x", &i32_vec_into_js(self.x_nm)?)?;
-        set_property(&object, "y", &i32_vec_into_js(self.y_nm)?)?;
-        set_property(&object, "radius", &i32_vec_into_js(self.radius_nm)?)?;
-        set_property(&object, "holeX", &i32_vec_into_js(self.hole_x_nm)?)?;
-        set_property(&object, "holeY", &i32_vec_into_js(self.hole_y_nm)?)?;
-        set_property(
-            &object,
-            "holeRadius",
-            &i32_vec_into_js(self.hole_radius_nm)?,
-        )?;
+        set_property(&object, "x", &self.x_nm.into_js()?)?;
+        set_property(&object, "y", &self.y_nm.into_js()?)?;
+        set_property(&object, "radius", &self.radius_nm.into_js()?)?;
+        set_property(&object, "holeX", &self.hole_x_nm.into_js()?)?;
+        set_property(&object, "holeY", &self.hole_y_nm.into_js()?)?;
+        set_property(&object, "holeRadius", &self.hole_radius_nm.into_js()?)?;
         Ok(object.into())
     }
 
     pub(crate) fn from_js(value: &JsValue) -> Result<Circles, JsValue> {
         Ok(Circles::new_with_nm(
-            i32_array_from_js(value, "x")?,
-            i32_array_from_js(value, "y")?,
-            i32_array_from_js(value, "radius")?,
-            i32_array_from_js(value, "holeX")?,
-            i32_array_from_js(value, "holeY")?,
-            i32_array_from_js(value, "holeRadius")?,
+            NmCoords::from_js(value, "x")?,
+            NmCoords::from_js(value, "y")?,
+            NmCoords::from_js(value, "radius")?,
+            NmCoords::from_js(value, "holeX")?,
+            NmCoords::from_js(value, "holeY")?,
+            NmCoords::from_js(value, "holeRadius")?,
         ))
     }
 }
 
 /// Arc primitive data structure
 pub struct Arcs {
-    pub(crate) x_nm: Vec<i32>,
-    pub(crate) y_nm: Vec<i32>,
-    pub(crate) radius_nm: Vec<i32>,
+    pub(crate) x_nm: NmCoords,
+    pub(crate) y_nm: NmCoords,
+    pub(crate) radius_nm: NmCoords,
     pub(crate) start_angle: Vec<f32>,
     pub(crate) sweep_angle: Vec<f32>,
-    pub(crate) thickness_nm: Vec<i32>,
+    pub(crate) thickness_nm: NmCoords,
 }
 
 impl Arcs {
@@ -392,78 +656,73 @@ impl Arcs {
         sweep_angle: Vec<f32>,
         thickness: Vec<f32>,
     ) -> Arcs {
-        let to_nm = |vals: &[f32]| -> Vec<i32> {
-            vals.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         Arcs {
-            x_nm: to_nm(&x),
-            y_nm: to_nm(&y),
-            radius_nm: to_nm(&radius),
+            x_nm: NmCoords::from_f32_mm_slice(&x),
+            y_nm: NmCoords::from_f32_mm_slice(&y),
+            radius_nm: NmCoords::from_f32_mm_slice(&radius),
             start_angle,
             sweep_angle,
-            thickness_nm: to_nm(&thickness),
+            thickness_nm: NmCoords::from_f32_mm_slice(&thickness),
         }
     }
 
     pub fn new_with_nm(
-        x_nm: Vec<i32>,
-        y_nm: Vec<i32>,
-        radius_nm: Vec<i32>,
+        x_nm: impl Into<NmCoords>,
+        y_nm: impl Into<NmCoords>,
+        radius_nm: impl Into<NmCoords>,
         start_angle: Vec<f32>,
         sweep_angle: Vec<f32>,
-        thickness_nm: Vec<i32>,
+        thickness_nm: impl Into<NmCoords>,
     ) -> Arcs {
         Arcs {
-            x_nm,
-            y_nm,
-            radius_nm,
+            x_nm: x_nm.into(),
+            y_nm: y_nm.into(),
+            radius_nm: radius_nm.into(),
             start_angle,
             sweep_angle,
-            thickness_nm,
+            thickness_nm: thickness_nm.into(),
         }
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
-        self.x_nm = Vec::new();
-        self.y_nm = Vec::new();
-        self.radius_nm = Vec::new();
+        self.x_nm = NmCoords::empty();
+        self.y_nm = NmCoords::empty();
+        self.radius_nm = NmCoords::empty();
         self.start_angle = Vec::new();
         self.sweep_angle = Vec::new();
-        self.thickness_nm = Vec::new();
+        self.thickness_nm = NmCoords::empty();
     }
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "x", &i32_vec_into_js(self.x_nm)?)?;
-        set_property(&object, "y", &i32_vec_into_js(self.y_nm)?)?;
-        set_property(&object, "radius", &i32_vec_into_js(self.radius_nm)?)?;
+        set_property(&object, "x", &self.x_nm.into_js()?)?;
+        set_property(&object, "y", &self.y_nm.into_js()?)?;
+        set_property(&object, "radius", &self.radius_nm.into_js()?)?;
         set_property(&object, "startAngle", &f32_vec_into_js(self.start_angle)?)?;
         set_property(&object, "sweepAngle", &f32_vec_into_js(self.sweep_angle)?)?;
-        set_property(&object, "thickness", &i32_vec_into_js(self.thickness_nm)?)?;
+        set_property(&object, "thickness", &self.thickness_nm.into_js()?)?;
         Ok(object.into())
     }
 
     pub(crate) fn from_js(value: &JsValue) -> Result<Arcs, JsValue> {
         Ok(Arcs::new_with_nm(
-            i32_array_from_js(value, "x")?,
-            i32_array_from_js(value, "y")?,
-            i32_array_from_js(value, "radius")?,
+            NmCoords::from_js(value, "x")?,
+            NmCoords::from_js(value, "y")?,
+            NmCoords::from_js(value, "radius")?,
             f32_array_from_js(value, "startAngle")?,
             f32_array_from_js(value, "sweepAngle")?,
-            i32_array_from_js(value, "thickness")?,
+            NmCoords::from_js(value, "thickness")?,
         ))
     }
 }
 
 /// Thermal primitive data structure
 pub struct Thermals {
-    pub(crate) x_nm: Vec<i32>,
-    pub(crate) y_nm: Vec<i32>,
-    pub(crate) outer_diameter_nm: Vec<i32>,
-    pub(crate) inner_diameter_nm: Vec<i32>,
-    pub(crate) gap_thickness_nm: Vec<i32>,
+    pub(crate) x_nm: NmCoords,
+    pub(crate) y_nm: NmCoords,
+    pub(crate) outer_diameter_nm: NmCoords,
+    pub(crate) inner_diameter_nm: NmCoords,
+    pub(crate) gap_thickness_nm: NmCoords,
     pub(crate) rotation: Vec<f32>,
 }
 
@@ -476,78 +735,61 @@ impl Thermals {
         gap_thickness: Vec<f32>,
         rotation: Vec<f32>,
     ) -> Thermals {
-        let to_nm = |vals: &[f32]| -> Vec<i32> {
-            vals.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         Thermals {
-            x_nm: to_nm(&x),
-            y_nm: to_nm(&y),
-            outer_diameter_nm: to_nm(&outer_diameter),
-            inner_diameter_nm: to_nm(&inner_diameter),
-            gap_thickness_nm: to_nm(&gap_thickness),
+            x_nm: NmCoords::from_f32_mm_slice(&x),
+            y_nm: NmCoords::from_f32_mm_slice(&y),
+            outer_diameter_nm: NmCoords::from_f32_mm_slice(&outer_diameter),
+            inner_diameter_nm: NmCoords::from_f32_mm_slice(&inner_diameter),
+            gap_thickness_nm: NmCoords::from_f32_mm_slice(&gap_thickness),
             rotation,
         }
     }
 
     pub fn new_with_nm(
-        x_nm: Vec<i32>,
-        y_nm: Vec<i32>,
-        outer_diameter_nm: Vec<i32>,
-        inner_diameter_nm: Vec<i32>,
-        gap_thickness_nm: Vec<i32>,
+        x_nm: impl Into<NmCoords>,
+        y_nm: impl Into<NmCoords>,
+        outer_diameter_nm: impl Into<NmCoords>,
+        inner_diameter_nm: impl Into<NmCoords>,
+        gap_thickness_nm: impl Into<NmCoords>,
         rotation: Vec<f32>,
     ) -> Thermals {
         Thermals {
-            x_nm,
-            y_nm,
-            outer_diameter_nm,
-            inner_diameter_nm,
-            gap_thickness_nm,
+            x_nm: x_nm.into(),
+            y_nm: y_nm.into(),
+            outer_diameter_nm: outer_diameter_nm.into(),
+            inner_diameter_nm: inner_diameter_nm.into(),
+            gap_thickness_nm: gap_thickness_nm.into(),
             rotation,
         }
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
-        self.x_nm = Vec::new();
-        self.y_nm = Vec::new();
-        self.outer_diameter_nm = Vec::new();
-        self.inner_diameter_nm = Vec::new();
-        self.gap_thickness_nm = Vec::new();
+        self.x_nm = NmCoords::empty();
+        self.y_nm = NmCoords::empty();
+        self.outer_diameter_nm = NmCoords::empty();
+        self.inner_diameter_nm = NmCoords::empty();
+        self.gap_thickness_nm = NmCoords::empty();
         self.rotation = Vec::new();
     }
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "x", &i32_vec_into_js(self.x_nm)?)?;
-        set_property(&object, "y", &i32_vec_into_js(self.y_nm)?)?;
-        set_property(
-            &object,
-            "outerDiameter",
-            &i32_vec_into_js(self.outer_diameter_nm)?,
-        )?;
-        set_property(
-            &object,
-            "innerDiameter",
-            &i32_vec_into_js(self.inner_diameter_nm)?,
-        )?;
-        set_property(
-            &object,
-            "gapThickness",
-            &i32_vec_into_js(self.gap_thickness_nm)?,
-        )?;
+        set_property(&object, "x", &self.x_nm.into_js()?)?;
+        set_property(&object, "y", &self.y_nm.into_js()?)?;
+        set_property(&object, "outerDiameter", &self.outer_diameter_nm.into_js()?)?;
+        set_property(&object, "innerDiameter", &self.inner_diameter_nm.into_js()?)?;
+        set_property(&object, "gapThickness", &self.gap_thickness_nm.into_js()?)?;
         set_property(&object, "rotation", &f32_vec_into_js(self.rotation)?)?;
         Ok(object.into())
     }
 
     pub(crate) fn from_js(value: &JsValue) -> Result<Thermals, JsValue> {
         Ok(Thermals::new_with_nm(
-            i32_array_from_js(value, "x")?,
-            i32_array_from_js(value, "y")?,
-            i32_array_from_js(value, "outerDiameter")?,
-            i32_array_from_js(value, "innerDiameter")?,
-            i32_array_from_js(value, "gapThickness")?,
+            NmCoords::from_js(value, "x")?,
+            NmCoords::from_js(value, "y")?,
+            NmCoords::from_js(value, "outerDiameter")?,
+            NmCoords::from_js(value, "innerDiameter")?,
+            NmCoords::from_js(value, "gapThickness")?,
             f32_array_from_js(value, "rotation")?,
         ))
     }
@@ -564,10 +806,10 @@ impl Thermals {
 pub struct PathRegions {
     pub(crate) wedge_vertex_offsets: Vec<u32>,
     pub(crate) sector_vertex_offsets: Vec<u32>,
-    pub(crate) wedge_vertices_nm: Vec<i32>,
-    pub(crate) sector_vertices_nm: Vec<i32>,
-    pub(crate) cover_vertices_nm: Vec<i32>,
-    pub(crate) clear_vertices_nm: Vec<i32>,
+    pub(crate) wedge_vertices_nm: NmCoords,
+    pub(crate) sector_vertices_nm: NmCoords,
+    pub(crate) cover_vertices_nm: NmCoords,
+    pub(crate) clear_vertices_nm: NmCoords,
     pub(crate) pick_contours: Vec<Vec<Vec<[f32; 2]>>>,
     pub(crate) source_contours: Vec<Vec<RegionContour>>,
 }
@@ -621,38 +863,33 @@ impl PathRegions {
         cover_vertices: Vec<f32>,
         clear_vertices: Vec<f32>,
     ) -> PathRegions {
-        let to_i32 = |src: &[f32]| -> Vec<i32> {
-            src.iter()
-                .map(|&v| (v as f64 * 1_000_000.0).round() as i32)
-                .collect()
-        };
         PathRegions {
             wedge_vertex_offsets: normalize_offsets(wedge_vertex_offsets),
             sector_vertex_offsets: normalize_offsets(sector_vertex_offsets),
-            wedge_vertices_nm: to_i32(&wedge_vertices),
-            sector_vertices_nm: to_i32(&sector_vertices),
-            cover_vertices_nm: to_i32(&cover_vertices),
-            clear_vertices_nm: to_i32(&clear_vertices),
+            wedge_vertices_nm: NmCoords::from_f32_mm_slice(&wedge_vertices),
+            sector_vertices_nm: NmCoords::from_f32_mm_slice(&sector_vertices),
+            cover_vertices_nm: NmCoords::from_f32_mm_slice(&cover_vertices),
+            clear_vertices_nm: NmCoords::from_f32_mm_slice(&clear_vertices),
             pick_contours: Vec::new(),
             source_contours: Vec::new(),
         }
     }
 
     pub fn new_with_nm(
-        wedge_vertices_nm: Vec<i32>,
+        wedge_vertices_nm: impl Into<NmCoords>,
         wedge_vertex_offsets: Vec<u32>,
-        sector_vertices_nm: Vec<i32>,
+        sector_vertices_nm: impl Into<NmCoords>,
         sector_vertex_offsets: Vec<u32>,
-        cover_vertices_nm: Vec<i32>,
-        clear_vertices_nm: Vec<i32>,
+        cover_vertices_nm: impl Into<NmCoords>,
+        clear_vertices_nm: impl Into<NmCoords>,
     ) -> PathRegions {
         PathRegions {
             wedge_vertex_offsets: normalize_offsets(wedge_vertex_offsets),
             sector_vertex_offsets: normalize_offsets(sector_vertex_offsets),
-            wedge_vertices_nm,
-            sector_vertices_nm,
-            cover_vertices_nm,
-            clear_vertices_nm,
+            wedge_vertices_nm: wedge_vertices_nm.into(),
+            sector_vertices_nm: sector_vertices_nm.into(),
+            cover_vertices_nm: cover_vertices_nm.into(),
+            clear_vertices_nm: clear_vertices_nm.into(),
             pick_contours: Vec::new(),
             source_contours: Vec::new(),
         }
@@ -662,10 +899,10 @@ impl PathRegions {
         PathRegions {
             wedge_vertex_offsets: vec![0],
             sector_vertex_offsets: vec![0],
-            wedge_vertices_nm: Vec::new(),
-            sector_vertices_nm: Vec::new(),
-            cover_vertices_nm: Vec::new(),
-            clear_vertices_nm: Vec::new(),
+            wedge_vertices_nm: NmCoords::empty(),
+            sector_vertices_nm: NmCoords::empty(),
+            cover_vertices_nm: NmCoords::empty(),
+            clear_vertices_nm: NmCoords::empty(),
             pick_contours: Vec::new(),
             source_contours: Vec::new(),
         }
@@ -684,10 +921,10 @@ impl PathRegions {
     }
 
     pub(crate) fn release_cpu_geometry(&mut self) {
-        self.wedge_vertices_nm = Vec::new();
-        self.sector_vertices_nm = Vec::new();
-        self.cover_vertices_nm = Vec::new();
-        self.clear_vertices_nm = Vec::new();
+        self.wedge_vertices_nm = NmCoords::empty();
+        self.sector_vertices_nm = NmCoords::empty();
+        self.cover_vertices_nm = NmCoords::empty();
+        self.clear_vertices_nm = NmCoords::empty();
         self.pick_contours = Vec::new();
         self.source_contours = Vec::new();
     }
@@ -701,10 +938,10 @@ impl PathRegions {
         PathRegions {
             wedge_vertex_offsets: vec![0],
             sector_vertex_offsets: vec![0],
-            wedge_vertices_nm: Vec::new(),
-            sector_vertices_nm: Vec::new(),
-            cover_vertices_nm: Vec::new(),
-            clear_vertices_nm: Vec::new(),
+            wedge_vertices_nm: NmCoords::empty(),
+            sector_vertices_nm: NmCoords::empty(),
+            cover_vertices_nm: NmCoords::empty(),
+            clear_vertices_nm: NmCoords::empty(),
             pick_contours: self.pick_contours.clone(),
             source_contours: Vec::new(),
         }
@@ -755,11 +992,7 @@ impl PathRegions {
 
     pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(
-            &object,
-            "wedgeVertices",
-            &i32_vec_into_js(self.wedge_vertices_nm)?,
-        )?;
+        set_property(&object, "wedgeVertices", &self.wedge_vertices_nm.into_js()?)?;
         set_property(
             &object,
             "wedgeVertexOffsets",
@@ -768,7 +1001,7 @@ impl PathRegions {
         set_property(
             &object,
             "sectorVertices",
-            &i32_vec_into_js(self.sector_vertices_nm)?,
+            &self.sector_vertices_nm.into_js()?,
         )?;
         set_property(
             &object,
@@ -780,16 +1013,8 @@ impl PathRegions {
             "sectorVertexOffsets",
             &u32_vec_into_js(self.sector_vertex_offsets)?,
         )?;
-        set_property(
-            &object,
-            "coverVertices",
-            &i32_vec_into_js(self.cover_vertices_nm)?,
-        )?;
-        set_property(
-            &object,
-            "clearVertices",
-            &i32_vec_into_js(self.clear_vertices_nm)?,
-        )?;
+        set_property(&object, "coverVertices", &self.cover_vertices_nm.into_js()?)?;
+        set_property(&object, "clearVertices", &self.clear_vertices_nm.into_js()?)?;
         Ok(object.into())
     }
 
@@ -801,12 +1026,12 @@ impl PathRegions {
             ));
         }
         Ok(PathRegions::new_with_nm(
-            i32_array_from_js(value, "wedgeVertices")?,
+            NmCoords::from_js(value, "wedgeVertices")?,
             u32_array_from_js(value, "wedgeVertexOffsets")?,
-            i32_array_from_js(value, "sectorVertices")?,
+            NmCoords::from_js(value, "sectorVertices")?,
             u32_array_from_js(value, "sectorVertexOffsets")?,
-            i32_array_from_js(value, "coverVertices")?,
-            i32_array_from_js(value, "clearVertices")?,
+            NmCoords::from_js(value, "coverVertices")?,
+            NmCoords::from_js(value, "clearVertices")?,
         ))
     }
 }
@@ -957,10 +1182,10 @@ impl PathRegionsBuilder {
         PathRegions {
             wedge_vertex_offsets: vec![0],
             sector_vertex_offsets: vec![0],
-            wedge_vertices_nm: Vec::new(),
-            sector_vertices_nm: Vec::new(),
-            cover_vertices_nm: Vec::new(),
-            clear_vertices_nm: Vec::new(),
+            wedge_vertices_nm: NmCoords::empty(),
+            sector_vertices_nm: NmCoords::empty(),
+            cover_vertices_nm: NmCoords::empty(),
+            clear_vertices_nm: NmCoords::empty(),
             pick_contours: self.pick_contours.clone(),
             source_contours: Vec::new(),
         }
@@ -1098,24 +1323,35 @@ impl PathRegionsBuilder {
         );
     }
 
-    pub(crate) fn finalize_origin_nm(self, origin_nm: [i64; 2]) -> Result<PathRegions, String> {
+    pub(crate) fn finalize_origin_nm(
+        self,
+        origin_nm: [i64; 2],
+        wide_coords: bool,
+    ) -> Result<PathRegions, String> {
         let to_rel_i32 = |nm: i64, origin: i64| -> Result<i32, String> {
             i32::try_from(nm - origin).map_err(|_| {
-                "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates"
+                "Layer dimensions exceed maximum supported span (4.29 m) for i32 nanometer coordinates"
                     .to_string()
             })
         };
         let to_dim_i32 = |nm: i64| -> Result<i32, String> {
             i32::try_from(nm).map_err(|_| {
-                "Feature dimension exceeds maximum supported size (2.14 m) for integer nanometer coordinates"
+                "Feature dimension exceeds maximum supported size (2.14 m) for i32 nanometer coordinates"
                     .to_string()
             })
         };
-        let convert_pairs = |src: Vec<i64>| -> Result<Vec<i32>, String> {
-            let mut out = Vec::with_capacity(src.len());
-            for pair in src.chunks_exact(2) {
-                out.push(to_rel_i32(pair[0], origin_nm[0])?);
-                out.push(to_rel_i32(pair[1], origin_nm[1])?);
+        let convert_pairs = |src: Vec<i64>| -> Result<NmCoords, String> {
+            let mut out = NmCoords::with_capacity(wide_coords, src.len());
+            if wide_coords {
+                for pair in src.chunks_exact(2) {
+                    out.push_i64(pair[0] - origin_nm[0]);
+                    out.push_i64(pair[1] - origin_nm[1]);
+                }
+            } else {
+                for pair in src.chunks_exact(2) {
+                    out.push_i64(to_rel_i32(pair[0], origin_nm[0])? as i64);
+                    out.push_i64(to_rel_i32(pair[1], origin_nm[1])? as i64);
+                }
             }
             Ok(out)
         };
@@ -1123,16 +1359,25 @@ impl PathRegionsBuilder {
         let wedge_vertices_nm = convert_pairs(self.wedge_vertices_nm)?;
         let cover_vertices_nm = convert_pairs(self.cover_vertices_nm)?;
         let clear_vertices_nm = convert_pairs(self.clear_vertices_nm)?;
-        let mut sector_vertices_nm = Vec::with_capacity(self.sector_vertices_nm.len());
+        let mut sector_vertices_nm =
+            NmCoords::with_capacity(wide_coords, self.sector_vertices_nm.len());
         for vertex in self
             .sector_vertices_nm
             .chunks_exact(PATH_SECTOR_VERTEX_FLOATS)
         {
-            sector_vertices_nm.push(to_rel_i32(vertex[0], origin_nm[0])?);
-            sector_vertices_nm.push(to_rel_i32(vertex[1], origin_nm[1])?);
-            sector_vertices_nm.push(to_rel_i32(vertex[2], origin_nm[0])?);
-            sector_vertices_nm.push(to_rel_i32(vertex[3], origin_nm[1])?);
-            sector_vertices_nm.push(to_dim_i32(vertex[4])?);
+            if wide_coords {
+                sector_vertices_nm.push_i64(vertex[0] - origin_nm[0]);
+                sector_vertices_nm.push_i64(vertex[1] - origin_nm[1]);
+                sector_vertices_nm.push_i64(vertex[2] - origin_nm[0]);
+                sector_vertices_nm.push_i64(vertex[3] - origin_nm[1]);
+                sector_vertices_nm.push_i64(vertex[4]);
+            } else {
+                sector_vertices_nm.push_i64(to_rel_i32(vertex[0], origin_nm[0])? as i64);
+                sector_vertices_nm.push_i64(to_rel_i32(vertex[1], origin_nm[1])? as i64);
+                sector_vertices_nm.push_i64(to_rel_i32(vertex[2], origin_nm[0])? as i64);
+                sector_vertices_nm.push_i64(to_rel_i32(vertex[3], origin_nm[1])? as i64);
+                sector_vertices_nm.push_i64(to_dim_i32(vertex[4])? as i64);
+            }
         }
 
         Ok(PathRegions {

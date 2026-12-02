@@ -53,7 +53,7 @@ impl Camera {
         &self,
         canvas_width: u32,
         canvas_height: u32,
-    ) -> ([f32; 9], [i32; 2]) {
+    ) -> ([f32; 9], [i64; 2]) {
         self.get_rte_transform_and_eye_for_origin(canvas_width, canvas_height, [0, 0])
     }
 
@@ -64,7 +64,7 @@ impl Camera {
         canvas_width: u32,
         canvas_height: u32,
         origin_nm: [i64; 2],
-    ) -> ([f32; 9], [i32; 2]) {
+    ) -> ([f32; 9], [i64; 2]) {
         let transform = self.get_transform_matrix(canvas_width, canvas_height);
         compute_rte_transform_and_eye_for_origin(&transform, origin_nm)
     }
@@ -72,7 +72,7 @@ impl Camera {
 
 /// Compute RTE (Relative-To-Eye) transformation matrix and eye coordinates in nanometers.
 #[cfg(test)]
-pub fn compute_rte_transform_and_eye(transform: &[f64; 9]) -> ([f32; 9], [i32; 2]) {
+pub fn compute_rte_transform_and_eye(transform: &[f64; 9]) -> ([f32; 9], [i64; 2]) {
     compute_rte_transform_and_eye_for_origin(transform, [0, 0])
 }
 
@@ -80,7 +80,7 @@ pub fn compute_rte_transform_and_eye(transform: &[f64; 9]) -> ([f32; 9], [i32; 2
 pub fn compute_rte_transform_and_eye_for_origin(
     transform: &[f64; 9],
     origin_nm: [i64; 2],
-) -> ([f32; 9], [i32; 2]) {
+) -> ([f32; 9], [i64; 2]) {
     let scale_x = transform[0];
     let scale_y = transform[4];
     let offset_x = transform[6];
@@ -97,11 +97,11 @@ pub fn compute_rte_transform_and_eye_for_origin(
         0
     };
 
-    let eye_x_rel = (eye_x_nm_abs - origin_nm[0]).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
-    let eye_y_rel = (eye_y_nm_abs - origin_nm[1]).clamp(i32::MIN as i64, i32::MAX as i64) as i32;
+    let eye_x_rel = eye_x_nm_abs - origin_nm[0];
+    let eye_y_rel = eye_y_nm_abs - origin_nm[1];
 
-    let actual_eye_x_mm = (origin_nm[0] + eye_x_rel as i64) as f64 * 1e-6;
-    let actual_eye_y_mm = (origin_nm[1] + eye_y_rel as i64) as f64 * 1e-6;
+    let actual_eye_x_mm = (origin_nm[0] + eye_x_rel) as f64 * 1e-6;
+    let actual_eye_y_mm = (origin_nm[1] + eye_y_rel) as f64 * 1e-6;
 
     let offset_x_rte = (offset_x + scale_x * actual_eye_x_mm) as f32;
     let offset_y_rte = (offset_y + scale_y * actual_eye_y_mm) as f32;
@@ -121,20 +121,28 @@ pub fn compute_rte_transform_and_eye_for_origin(
     (rte_transform, [eye_x_rel, eye_y_rel])
 }
 
-/// Decompose a signed 32-bit nanometer integer into an exact `(hi, lo)` `f32` pair
-/// such that `hi as i64 + lo as i64 == v as i64` and `lo == 0.0` for `|v| <= 16_777_216`.
+/// Decompose a signed 64-bit nanometer integer into an exact `(hi, lo)` `f32` pair
+/// such that `hi as i64 + lo as i64 == v` for `|v| <= 2^47` (`±140 km`) and `lo == 0.0`
+/// for `|v| <= 16_777_216`.
+#[inline]
+pub fn split_i64_to_hi_lo(v: i64) -> (f32, f32) {
+    let hi = v as f32;
+    let lo = (v as f64 - hi as f64) as f32;
+    (hi, lo)
+}
+
+/// Decompose a signed 32-bit nanometer integer into an exact `(hi, lo)` `f32` pair.
+#[cfg(test)]
 #[inline]
 pub fn split_i32_to_hi_lo(v: i32) -> (f32, f32) {
-    let hi = v as f32;
-    let lo = (v as i64 - hi as i64) as f32;
-    (hi, lo)
+    split_i64_to_hi_lo(v as i64)
 }
 
 /// Decompose `[eye_x_nm, eye_y_nm]` into `(u_eye_hi, u_eye_lo)` uniform pairs.
 #[inline]
-pub fn eye_nm_to_hi_lo(eye_nm: [i32; 2]) -> ([f32; 2], [f32; 2]) {
-    let (hx, lx) = split_i32_to_hi_lo(eye_nm[0]);
-    let (hy, ly) = split_i32_to_hi_lo(eye_nm[1]);
+pub fn eye_nm_to_hi_lo(eye_nm: [i64; 2]) -> ([f32; 2], [f32; 2]) {
+    let (hx, lx) = split_i64_to_hi_lo(eye_nm[0]);
+    let (hy, ly) = split_i64_to_hi_lo(eye_nm[1]);
     ([hx, hy], [lx, ly])
 }
 
