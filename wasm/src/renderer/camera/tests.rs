@@ -30,8 +30,8 @@ fn rte_transform_matches_standard_transform_with_extreme_precision() {
     // Simulate camera centered at a large coordinate on Zaius board (e.g. 350.5 mm, 280.25 mm)
     let world_x = 350.5_f64;
     let world_y = 280.25_f64;
-    let world_x_nm = (world_x * 1_000_000.0).round() as i32;
-    let world_y_nm = (world_y * 1_000_000.0).round() as i32;
+    let world_x_nm = (world_x * 1_000_000.0).round() as i64;
+    let world_y_nm = (world_y * 1_000_000.0).round() as i64;
 
     let zoom = 50.0_f64; // zoomed in
     let camera = Camera {

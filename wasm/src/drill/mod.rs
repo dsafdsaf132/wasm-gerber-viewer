@@ -1,6 +1,6 @@
 use crate::geometry::{
-    Arcs, Boundary, Circles, GerberData, Lines, PathRegions, Thermals, TriangleTemplateInstances,
-    Triangles,
+    Arcs, Boundary, Circles, GerberData, Lines, NmCoords, PathRegions, Thermals,
+    TriangleTemplateInstances, Triangles, MAX_SAFE_NM_SPAN,
 };
 use crate::interaction::{drill_hit_feature, drill_slot_feature, InteractionLayer};
 use crate::parser::common::{
@@ -329,31 +329,42 @@ impl DrillGeometry {
         let boundary = self.boundary();
         if !self.has_geometry {
             return Ok(GerberData::new_with_origin(
-                Triangles::new_with_nm(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+                Triangles::new_with_nm(
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                ),
                 Vec::<TriangleTemplateInstances>::new(),
-                Lines::new_with_nm(Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+                Lines::new_with_nm(
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                ),
                 Circles::new_with_nm(
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
                 ),
                 Arcs::new_with_nm(
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
                     Vec::new(),
                     Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
+                    NmCoords::empty(),
                 ),
                 Thermals::new_with_nm(
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
-                    Vec::new(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
+                    NmCoords::empty(),
                     Vec::new(),
                 ),
                 PathRegions::empty(),
@@ -365,73 +376,79 @@ impl DrillGeometry {
 
         let span_x = self.max_x_nm.saturating_sub(self.min_x_nm);
         let span_y = self.max_y_nm.saturating_sub(self.min_y_nm);
-        if span_x > u32::MAX as i64 || span_y > u32::MAX as i64 {
+        if span_x > MAX_SAFE_NM_SPAN || span_y > MAX_SAFE_NM_SPAN {
             return Err(
-                "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates"
+                "Layer dimensions exceed maximum supported span for nanometer coordinates"
                     .to_string(),
             );
         }
+
+        let wide_dim = self
+            .line_width_nm
+            .iter()
+            .chain(self.circle_radius_nm.iter())
+            .chain(self.arc_radius_nm.iter())
+            .chain(self.arc_thickness_nm.iter())
+            .any(|&v| i32::try_from(v).is_err());
+        let wide_coords = wide_dim || span_x > u32::MAX as i64 || span_y > u32::MAX as i64;
 
         let origin_nm = [
             self.min_x_nm + ((span_x + 1) / 2),
             self.min_y_nm + ((span_y + 1) / 2),
         ];
 
-        let to_rel = |values: Vec<i64>, origin: i64| -> Result<Vec<i32>, String> {
-            values
-                .into_iter()
-                .map(|v| {
-                    i32::try_from(v - origin).map_err(|_| {
-                        "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates"
-                            .to_string()
-                    })
-                })
-                .collect()
+        let to_rel = |values: Vec<i64>, origin: i64| -> NmCoords {
+            if wide_coords {
+                NmCoords::F64(values.into_iter().map(|v| (v - origin) as f64).collect())
+            } else {
+                NmCoords::I32(values.into_iter().map(|v| (v - origin) as i32).collect())
+            }
         };
-        let to_dim = |values: Vec<i64>| -> Result<Vec<i32>, String> {
-            values
-                .into_iter()
-                .map(|v| {
-                    i32::try_from(v).map_err(|_| {
-                        "Feature dimension exceeds maximum supported size (2.14 m) for integer nanometer coordinates"
-                            .to_string()
-                    })
-                })
-                .collect()
+        let to_dim = |values: Vec<i64>| -> NmCoords {
+            if wide_coords {
+                NmCoords::F64(values.into_iter().map(|v| v as f64).collect())
+            } else {
+                NmCoords::I32(values.into_iter().map(|v| v as i32).collect())
+            }
         };
 
         Ok(GerberData::new_with_origin(
-            Triangles::new_with_nm(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+            Triangles::new_with_nm(
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
+            ),
             Vec::<TriangleTemplateInstances>::new(),
             Lines::new_with_nm(
-                to_rel(self.line_start_x_nm, origin_nm[0])?,
-                to_rel(self.line_start_y_nm, origin_nm[1])?,
-                to_rel(self.line_end_x_nm, origin_nm[0])?,
-                to_rel(self.line_end_y_nm, origin_nm[1])?,
-                to_dim(self.line_width_nm)?,
+                to_rel(self.line_start_x_nm, origin_nm[0]),
+                to_rel(self.line_start_y_nm, origin_nm[1]),
+                to_rel(self.line_end_x_nm, origin_nm[0]),
+                to_rel(self.line_end_y_nm, origin_nm[1]),
+                to_dim(self.line_width_nm),
             ),
             Circles::new_with_nm(
-                to_rel(self.circle_x_nm, origin_nm[0])?,
-                to_rel(self.circle_y_nm, origin_nm[1])?,
-                to_dim(self.circle_radius_nm)?,
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
+                to_rel(self.circle_x_nm, origin_nm[0]),
+                to_rel(self.circle_y_nm, origin_nm[1]),
+                to_dim(self.circle_radius_nm),
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
             ),
             Arcs::new_with_nm(
-                to_rel(self.arc_x_nm, origin_nm[0])?,
-                to_rel(self.arc_y_nm, origin_nm[1])?,
-                to_dim(self.arc_radius_nm)?,
+                to_rel(self.arc_x_nm, origin_nm[0]),
+                to_rel(self.arc_y_nm, origin_nm[1]),
+                to_dim(self.arc_radius_nm),
                 self.arc_start_angle,
                 self.arc_sweep_angle,
-                to_dim(self.arc_thickness_nm)?,
+                to_dim(self.arc_thickness_nm),
             ),
             Thermals::new_with_nm(
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
-                Vec::new(),
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
                 Vec::new(),
             ),
             PathRegions::empty(),

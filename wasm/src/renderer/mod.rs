@@ -21,14 +21,14 @@ use shader::{
 };
 
 use crate::geometry::{
-    Arcs, Boundary, Circles, GerberData, Lines, PathRegions, PathRegionsBuilder, Thermals,
-    TriangleTemplateInstances, Triangles, PATH_SECTOR_VERTEX_FLOATS,
+    Arcs, Boundary, Circles, GerberData, Lines, NmCoords, PathRegions, PathRegionsBuilder,
+    Thermals, TriangleTemplateInstances, Triangles, MAX_SAFE_NM_SPAN, PATH_SECTOR_VERTEX_FLOATS,
 };
 use crate::geometry::{RegionContour, RegionSegment};
 use crate::interaction::{HighlightBatch, InteractionFeature, PathRegionRef};
 use crate::parser::geometry::{build_path_regions, canonical_arc_curve_bounds};
 use crate::parser::ParserState;
-use js_sys::{Array, Float32Array, Int32Array, Reflect, Uint32Array};
+use js_sys::{Array, Float32Array, Float64Array, Int32Array, Reflect, Uint32Array};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use wasm_bindgen::{prelude::*, JsCast};
@@ -38,7 +38,34 @@ use web_sys::{
 };
 
 const PATH_SECTOR_VERTEX_FLOATS_U32: u32 = PATH_SECTOR_VERTEX_FLOATS as u32;
-const EXACT_F32_NM_LIMIT: i32 = 16_777_216;
+
+enum JsNmArray {
+    I32(Int32Array),
+    F64(Float64Array),
+}
+
+impl JsNmArray {
+    fn length(&self) -> u32 {
+        match self {
+            Self::I32(arr) => arr.length(),
+            Self::F64(arr) => arr.length(),
+        }
+    }
+
+    fn get_index_f64(&self, index: u32) -> f64 {
+        match self {
+            Self::I32(arr) => arr.get_index(index) as f64,
+            Self::F64(arr) => arr.get_index(index),
+        }
+    }
+
+    fn to_nm_coords(&self) -> NmCoords {
+        match self {
+            Self::I32(arr) => NmCoords::I32(arr.to_vec()),
+            Self::F64(arr) => NmCoords::F64(arr.to_vec()),
+        }
+    }
+}
 const COMPOSITE_SOURCE_UNIFORMS: [&str; 8] = [
     "u_source0",
     "u_source1",
@@ -2500,20 +2527,35 @@ impl Renderer {
         let max_y_nm = (bounds.max_y as f64 * 1_000_000.0).round() as i64;
         let span_x = max_x_nm.saturating_sub(min_x_nm);
         let span_y = max_y_nm.saturating_sub(min_y_nm);
-        if span_x > u32::MAX as i64 || span_y > u32::MAX as i64 {
+        if span_x > MAX_SAFE_NM_SPAN || span_y > MAX_SAFE_NM_SPAN {
             return Err(JsValue::from_str(
-                "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates",
+                "Layer dimensions exceed maximum supported span for nanometer coordinates",
             ));
         }
         let origin_nm = [min_x_nm + (span_x + 1) / 2, min_y_nm + (span_y + 1) / 2];
-        let x0 = (min_x_nm - origin_nm[0]) as i32;
-        let x1 = (max_x_nm - origin_nm[0]) as i32;
-        let y0 = (min_y_nm - origin_nm[1]) as i32;
-        let y1 = (max_y_nm - origin_nm[1]) as i32;
-        let vertices_nm = vec![x0, y0, x1, y0, x1, y1, x0, y0, x1, y1, x0, y1];
+        let x0 = min_x_nm - origin_nm[0];
+        let x1 = max_x_nm - origin_nm[0];
+        let y0 = min_y_nm - origin_nm[1];
+        let y1 = max_y_nm - origin_nm[1];
+        let vertices_nm = if span_x > u32::MAX as i64 || span_y > u32::MAX as i64 {
+            NmCoords::F64(vec![
+                x0 as f64, y0 as f64, x1 as f64, y0 as f64, x1 as f64, y1 as f64, x0 as f64,
+                y0 as f64, x1 as f64, y1 as f64, x0 as f64, y1 as f64,
+            ])
+        } else {
+            NmCoords::I32(vec![
+                x0 as i32, y0 as i32, x1 as i32, y0 as i32, x1 as i32, y1 as i32, x0 as i32,
+                y0 as i32, x1 as i32, y1 as i32, x0 as i32, y1 as i32,
+            ])
+        };
 
         Ok(GerberData::new_with_origin(
-            Triangles::new_with_nm(vertices_nm, Vec::new(), Vec::new(), Vec::new()),
+            Triangles::new_with_nm(
+                vertices_nm,
+                NmCoords::empty(),
+                NmCoords::empty(),
+                NmCoords::empty(),
+            ),
             Vec::new(),
             Lines::new(Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()),
             Circles::new(
@@ -2591,14 +2633,15 @@ impl Renderer {
         let max_y_nm = (boundary.max_y as f64 * 1_000_000.0).round() as i64;
         let span_x = max_x_nm.saturating_sub(min_x_nm);
         let span_y = max_y_nm.saturating_sub(min_y_nm);
-        if span_x > u32::MAX as i64 || span_y > u32::MAX as i64 {
+        if span_x > MAX_SAFE_NM_SPAN || span_y > MAX_SAFE_NM_SPAN {
             return Err(JsValue::from_str(
-                "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates",
+                "Layer dimensions exceed maximum supported span for nanometer coordinates",
             ));
         }
+        let wide_coords = span_x > u32::MAX as i64 || span_y > u32::MAX as i64;
         let origin_nm = [min_x_nm + (span_x + 1) / 2, min_y_nm + (span_y + 1) / 2];
         let path_regions = path_regions
-            .finalize_origin_nm(origin_nm)
+            .finalize_origin_nm(origin_nm, wide_coords)
             .map_err(|msg| JsValue::from_str(&msg))?;
         Ok(GerberData::new_with_origin(
             Triangles::new(Vec::new(), Vec::new(), Vec::new(), Vec::new()),
@@ -2687,9 +2730,9 @@ impl Renderer {
                 continue;
             }
             let to_world_x =
-                |x_rel: i32| -> f32 { ((data.origin_nm[0] + x_rel as i64) as f64 * 1e-6) as f32 };
+                |x_rel: i64| -> f32 { ((data.origin_nm[0] + x_rel) as f64 * 1e-6) as f32 };
             let to_world_y =
-                |y_rel: i32| -> f32 { ((data.origin_nm[1] + y_rel as i64) as f64 * 1e-6) as f32 };
+                |y_rel: i64| -> f32 { ((data.origin_nm[1] + y_rel) as f64 * 1e-6) as f32 };
 
             let line_count = data
                 .lines
@@ -2703,18 +2746,18 @@ impl Renderer {
                 JsValue::from_str("Not enough memory to collect board outline segments")
             })?;
             for idx in 0..line_count {
-                let width_nm = data.lines.width_nm[idx];
+                let width_nm = data.lines.width_nm.at(idx);
                 if width_nm < 0 {
                     continue;
                 }
 
                 let start = [
-                    to_world_x(data.lines.start_x_nm[idx]),
-                    to_world_y(data.lines.start_y_nm[idx]),
+                    to_world_x(data.lines.start_x_nm.at(idx)),
+                    to_world_y(data.lines.start_y_nm.at(idx)),
                 ];
                 let end = [
-                    to_world_x(data.lines.end_x_nm[idx]),
-                    to_world_y(data.lines.end_y_nm[idx]),
+                    to_world_x(data.lines.end_x_nm.at(idx)),
+                    to_world_y(data.lines.end_y_nm.at(idx)),
                 ];
                 if !Self::finite_outline_point(start) || !Self::finite_outline_point(end) {
                     continue;
@@ -2744,15 +2787,15 @@ impl Renderer {
                 JsValue::from_str("Not enough memory to collect board outline arcs")
             })?;
             for idx in 0..arc_count {
-                let thickness_nm = data.arcs.thickness_nm[idx];
+                let thickness_nm = data.arcs.thickness_nm.at(idx);
                 if thickness_nm < 0 {
                     continue;
                 }
                 let center = [
-                    to_world_x(data.arcs.x_nm[idx]),
-                    to_world_y(data.arcs.y_nm[idx]),
+                    to_world_x(data.arcs.x_nm.at(idx)),
+                    to_world_y(data.arcs.y_nm.at(idx)),
                 ];
-                let radius = (data.arcs.radius_nm[idx] as f64 * 1e-6) as f32;
+                let radius = (data.arcs.radius_nm.at(idx) as f64 * 1e-6) as f32;
                 let start_angle = data.arcs.start_angle[idx];
                 let sweep_angle = data.arcs.sweep_angle[idx];
                 if !Self::valid_outline_arc(center, radius, start_angle, sweep_angle) {
@@ -3458,7 +3501,7 @@ impl Renderer {
         batch: &mut BufferUploadBatch<'_>,
     ) -> Result<(), JsValue> {
         let triangles = Self::js_property(sublayer, "triangles")?;
-        let vertices_nm = Self::js_i32_array(&triangles, "vertices")?;
+        let vertices_nm = Self::js_nm_array(&triangles, "vertices")?;
         if vertices_nm.length() == 0 {
             return Ok(());
         }
@@ -3485,7 +3528,7 @@ impl Renderer {
         buffer_cache.triangle_vertex_buffer = Some(vertex_buffer);
         buffer_cache.triangle_vertex_lo_buffer = vertex_lo_buffer;
 
-        let hole_radius_nm = Self::js_i32_array(&triangles, "holeRadius")?;
+        let hole_radius_nm = Self::js_nm_array(&triangles, "holeRadius")?;
         let has_holes = hole_radius_nm.length() > 0;
 
         if !has_holes {
@@ -3498,8 +3541,8 @@ impl Renderer {
                 1,
             )?;
         } else {
-            let hole_x_nm = Self::js_i32_array(&triangles, "holeX")?;
-            let hole_y_nm = Self::js_i32_array(&triangles, "holeY")?;
+            let hole_x_nm = Self::js_nm_array(&triangles, "holeX")?;
+            let hole_y_nm = Self::js_nm_array(&triangles, "holeY")?;
             Self::validate_js_len("triangle hole_x", hole_x_nm.length(), vertex_count as u32)?;
             Self::validate_js_len("triangle hole_y", hole_y_nm.length(), vertex_count as u32)?;
             Self::validate_js_len(
@@ -3549,8 +3592,8 @@ impl Renderer {
 
         for (template_idx, template) in templates.iter().enumerate() {
             let vertices = Self::js_f32_array(&template, "vertices")?;
-            let instance_x_nm = Self::js_i32_array(&template, "instanceX")?;
-            let instance_y_nm = Self::js_i32_array(&template, "instanceY")?;
+            let instance_x_nm = Self::js_nm_array(&template, "instanceX")?;
+            let instance_y_nm = Self::js_nm_array(&template, "instanceY")?;
             let instance_count =
                 Self::validate_instance_len("triangle template instances", instance_x_nm.length())?;
             Self::validate_js_len(
@@ -3609,16 +3652,16 @@ impl Renderer {
         batch: &mut BufferUploadBatch<'_>,
     ) -> Result<(), JsValue> {
         let lines = Self::js_property(sublayer, "lines")?;
-        let start_x_nm = Self::js_i32_array(&lines, "startX")?;
+        let start_x_nm = Self::js_nm_array(&lines, "startX")?;
         if start_x_nm.length() == 0 {
             return Ok(());
         }
         let instance_count =
             Self::validate_instance_len("line instances", start_x_nm.length())? as usize;
-        let start_y_nm = Self::js_i32_array(&lines, "startY")?;
-        let end_x_nm = Self::js_i32_array(&lines, "endX")?;
-        let end_y_nm = Self::js_i32_array(&lines, "endY")?;
-        let width_nm = Self::js_i32_array(&lines, "width")?;
+        let start_y_nm = Self::js_nm_array(&lines, "startY")?;
+        let end_x_nm = Self::js_nm_array(&lines, "endX")?;
+        let end_y_nm = Self::js_nm_array(&lines, "endY")?;
+        let width_nm = Self::js_nm_array(&lines, "width")?;
         Self::validate_js_len("line start_y", start_y_nm.length(), instance_count as u32)?;
         Self::validate_js_len("line end_x", end_x_nm.length(), instance_count as u32)?;
         Self::validate_js_len("line end_y", end_y_nm.length(), instance_count as u32)?;
@@ -3667,17 +3710,17 @@ impl Renderer {
         batch: &mut BufferUploadBatch<'_>,
     ) -> Result<(), JsValue> {
         let circles = Self::js_property(sublayer, "circles")?;
-        let x_nm = Self::js_i32_array(&circles, "x")?;
+        let x_nm = Self::js_nm_array(&circles, "x")?;
         if x_nm.length() == 0 {
             return Ok(());
         }
         let instance_count = Self::validate_instance_len("circle", x_nm.length())? as usize;
-        let y_nm = Self::js_i32_array(&circles, "y")?;
-        let radius_nm = Self::js_i32_array(&circles, "radius")?;
+        let y_nm = Self::js_nm_array(&circles, "y")?;
+        let radius_nm = Self::js_nm_array(&circles, "radius")?;
         Self::validate_js_len("circle y", y_nm.length(), instance_count as u32)?;
         Self::validate_js_len("circle radius", radius_nm.length(), instance_count as u32)?;
 
-        let hole_radius_nm = Self::js_i32_array(&circles, "holeRadius")?;
+        let hole_radius_nm = Self::js_nm_array(&circles, "holeRadius")?;
         let has_holes = hole_radius_nm.length() > 0;
         let program = if has_holes {
             &self.programs.circle_holed
@@ -3717,8 +3760,8 @@ impl Renderer {
         buffer_cache.circle_radius_buffer = Some(radius_buffer);
 
         if has_holes {
-            let hole_x_nm = Self::js_i32_array(&circles, "holeX")?;
-            let hole_y_nm = Self::js_i32_array(&circles, "holeY")?;
+            let hole_x_nm = Self::js_nm_array(&circles, "holeX")?;
+            let hole_y_nm = Self::js_nm_array(&circles, "holeY")?;
             Self::validate_js_len("circle hole_x", hole_x_nm.length(), instance_count as u32)?;
             Self::validate_js_len("circle hole_y", hole_y_nm.length(), instance_count as u32)?;
             Self::validate_js_len(
@@ -3754,14 +3797,14 @@ impl Renderer {
         batch: &mut BufferUploadBatch<'_>,
     ) -> Result<(), JsValue> {
         let arcs = Self::js_property(sublayer, "arcs")?;
-        let x_nm = Self::js_i32_array(&arcs, "x")?;
+        let x_nm = Self::js_nm_array(&arcs, "x")?;
         if x_nm.length() == 0 {
             return Ok(());
         }
         let instance_count = Self::validate_instance_len("arc", x_nm.length())? as usize;
-        let y_nm = Self::js_i32_array(&arcs, "y")?;
-        let radius_nm = Self::js_i32_array(&arcs, "radius")?;
-        let thickness_nm = Self::js_i32_array(&arcs, "thickness")?;
+        let y_nm = Self::js_nm_array(&arcs, "y")?;
+        let radius_nm = Self::js_nm_array(&arcs, "radius")?;
+        let thickness_nm = Self::js_nm_array(&arcs, "thickness")?;
         let start_angle = Self::js_f32_array(&arcs, "startAngle")?;
         let sweep_angle = Self::js_f32_array(&arcs, "sweepAngle")?;
         Self::validate_js_len("arc y", y_nm.length(), instance_count as u32)?;
@@ -3854,15 +3897,15 @@ impl Renderer {
         batch: &mut BufferUploadBatch<'_>,
     ) -> Result<(), JsValue> {
         let thermals = Self::js_property(sublayer, "thermals")?;
-        let x_nm = Self::js_i32_array(&thermals, "x")?;
+        let x_nm = Self::js_nm_array(&thermals, "x")?;
         if x_nm.length() == 0 {
             return Ok(());
         }
         let instance_count = Self::validate_instance_len("thermal", x_nm.length())? as usize;
-        let y_nm = Self::js_i32_array(&thermals, "y")?;
-        let outer_nm = Self::js_i32_array(&thermals, "outerDiameter")?;
-        let inner_nm = Self::js_i32_array(&thermals, "innerDiameter")?;
-        let gap_nm = Self::js_i32_array(&thermals, "gapThickness")?;
+        let y_nm = Self::js_nm_array(&thermals, "y")?;
+        let outer_nm = Self::js_nm_array(&thermals, "outerDiameter")?;
+        let inner_nm = Self::js_nm_array(&thermals, "innerDiameter")?;
+        let gap_nm = Self::js_nm_array(&thermals, "gapThickness")?;
         let rotation = Self::js_f32_array(&thermals, "rotation")?;
         Self::validate_js_len("thermal y", y_nm.length(), instance_count as u32)?;
         Self::validate_js_len(
@@ -3950,10 +3993,10 @@ impl Renderer {
     fn decode_path_region_metadata(sublayer: &JsValue) -> Result<PathRegions, JsValue> {
         let path_regions = Self::js_property(sublayer, "pathRegions")?;
         Self::validate_path_sector_stride_marker(&path_regions)?;
-        let wedge_vertices = Self::js_i32_array(&path_regions, "wedgeVertices")?;
-        let sector_vertices = Self::js_i32_array(&path_regions, "sectorVertices")?;
-        let cover_vertices = Self::js_i32_array(&path_regions, "coverVertices")?;
-        let clear_vertices = Self::js_i32_array(&path_regions, "clearVertices")?;
+        let wedge_vertices = Self::js_nm_array(&path_regions, "wedgeVertices")?;
+        let sector_vertices = Self::js_nm_array(&path_regions, "sectorVertices")?;
+        let cover_vertices = Self::js_nm_array(&path_regions, "coverVertices")?;
+        let clear_vertices = Self::js_nm_array(&path_regions, "clearVertices")?;
         if cover_vertices.length() % 12 != 0 {
             return Err(JsValue::from_str(
                 "path region cover vertex buffer length must be a multiple of 12",
@@ -4021,10 +4064,10 @@ impl Renderer {
     ) -> Result<(), JsValue> {
         let path_regions = Self::js_property(sublayer, "pathRegions")?;
         Self::validate_path_sector_stride_marker(&path_regions)?;
-        let wedge_vertices = Self::js_i32_array(&path_regions, "wedgeVertices")?;
-        let sector_vertices = Self::js_i32_array(&path_regions, "sectorVertices")?;
-        let cover_vertices = Self::js_i32_array(&path_regions, "coverVertices")?;
-        let clear_vertices = Self::js_i32_array(&path_regions, "clearVertices")?;
+        let wedge_vertices = Self::js_nm_array(&path_regions, "wedgeVertices")?;
+        let sector_vertices = Self::js_nm_array(&path_regions, "sectorVertices")?;
+        let cover_vertices = Self::js_nm_array(&path_regions, "coverVertices")?;
+        let clear_vertices = Self::js_nm_array(&path_regions, "clearVertices")?;
 
         if wedge_vertices.length() > 0 {
             if wedge_vertices.length() % 2 != 0 {
@@ -4150,123 +4193,7 @@ impl Renderer {
         Ok(())
     }
 
-    fn split_i32_slice_hi_lo(data: &[i32]) -> (Vec<f32>, Option<Vec<f32>>) {
-        let mut hi = Vec::with_capacity(data.len());
-        let mut needs_lo = false;
-        for &v in data {
-            hi.push(v as f32);
-            if v.saturating_abs() > EXACT_F32_NM_LIMIT {
-                needs_lo = true;
-            }
-        }
-        if !needs_lo {
-            return (hi, None);
-        }
-        let mut lo = Vec::with_capacity(data.len());
-        for (&v, &h) in data.iter().zip(&hi) {
-            lo.push((v as i64 - h as i64) as f32);
-        }
-        (hi, Some(lo))
-    }
-
-    fn split_path_sector_hi_lo(data: &[i32]) -> (Vec<f32>, Option<Vec<f32>>) {
-        let vertex_count = data.len() / PATH_SECTOR_VERTEX_FLOATS;
-        let mut hi = Vec::with_capacity(data.len());
-        let mut needs_lo = false;
-        for chunk in data.chunks_exact(PATH_SECTOR_VERTEX_FLOATS) {
-            hi.push(chunk[0] as f32);
-            hi.push(chunk[1] as f32);
-            hi.push(chunk[2] as f32);
-            hi.push(chunk[3] as f32);
-            hi.push(chunk[4] as f32);
-            if chunk[0].saturating_abs() > EXACT_F32_NM_LIMIT
-                || chunk[1].saturating_abs() > EXACT_F32_NM_LIMIT
-                || chunk[2].saturating_abs() > EXACT_F32_NM_LIMIT
-                || chunk[3].saturating_abs() > EXACT_F32_NM_LIMIT
-            {
-                needs_lo = true;
-            }
-        }
-        if !needs_lo {
-            return (hi, None);
-        }
-        let mut lo = Vec::with_capacity(vertex_count * 4);
-        for (chunk, hi_chunk) in data
-            .chunks_exact(PATH_SECTOR_VERTEX_FLOATS)
-            .zip(hi.chunks_exact(PATH_SECTOR_VERTEX_FLOATS))
-        {
-            lo.push((chunk[0] as i64 - hi_chunk[0] as i64) as f32);
-            lo.push((chunk[1] as i64 - hi_chunk[1] as i64) as f32);
-            lo.push((chunk[2] as i64 - hi_chunk[2] as i64) as f32);
-            lo.push((chunk[3] as i64 - hi_chunk[3] as i64) as f32);
-        }
-        (hi, Some(lo))
-    }
-
-    fn split_i32_pairs_hi_lo(x: &[i32], y: &[i32]) -> (Vec<f32>, Option<Vec<f32>>) {
-        let len = x.len().min(y.len());
-        let mut hi = Vec::with_capacity(len * 2);
-        let mut needs_lo = false;
-        for (&vx, &vy) in x.iter().zip(y.iter()) {
-            hi.push(vx as f32);
-            hi.push(vy as f32);
-            if vx.saturating_abs() > EXACT_F32_NM_LIMIT || vy.saturating_abs() > EXACT_F32_NM_LIMIT
-            {
-                needs_lo = true;
-            }
-        }
-        if !needs_lo {
-            return (hi, None);
-        }
-        let mut lo = Vec::with_capacity(len * 2);
-        for ((&vx, &vy), h) in x.iter().zip(y.iter()).zip(hi.chunks_exact(2)) {
-            lo.push((vx as i64 - h[0] as i64) as f32);
-            lo.push((vy as i64 - h[1] as i64) as f32);
-        }
-        (hi, Some(lo))
-    }
-
-    fn split_i32_quads_hi_lo(
-        sx: &[i32],
-        sy: &[i32],
-        ex: &[i32],
-        ey: &[i32],
-    ) -> (Vec<f32>, Option<Vec<f32>>) {
-        let len = sx.len().min(sy.len()).min(ex.len()).min(ey.len());
-        let mut hi = Vec::with_capacity(len * 4);
-        let mut needs_lo = false;
-        for i in 0..len {
-            let (vsx, vsy, vex, vey) = (sx[i], sy[i], ex[i], ey[i]);
-            hi.push(vsx as f32);
-            hi.push(vsy as f32);
-            hi.push(vex as f32);
-            hi.push(vey as f32);
-            if vsx.saturating_abs() > EXACT_F32_NM_LIMIT
-                || vsy.saturating_abs() > EXACT_F32_NM_LIMIT
-                || vex.saturating_abs() > EXACT_F32_NM_LIMIT
-                || vey.saturating_abs() > EXACT_F32_NM_LIMIT
-            {
-                needs_lo = true;
-            }
-        }
-        if !needs_lo {
-            return (hi, None);
-        }
-        let mut lo = Vec::with_capacity(len * 4);
-        for (i, h) in (0..len).zip(hi.chunks_exact(4)) {
-            lo.push((sx[i] as i64 - h[0] as i64) as f32);
-            lo.push((sy[i] as i64 - h[1] as i64) as f32);
-            lo.push((ex[i] as i64 - h[2] as i64) as f32);
-            lo.push((ey[i] as i64 - h[3] as i64) as f32);
-        }
-        (hi, Some(lo))
-    }
-
-    fn i32_slice_to_f32(data: &[i32]) -> Vec<f32> {
-        data.iter().map(|&v| v as f32).collect()
-    }
-
-    fn set_eye_uniforms(gl: &WebGl2RenderingContext, program: &ShaderProgram, eye_nm: [i32; 2]) {
+    fn set_eye_uniforms(gl: &WebGl2RenderingContext, program: &ShaderProgram, eye_nm: [i64; 2]) {
         let (eye_hi, eye_lo) = eye_nm_to_hi_lo(eye_nm);
         if let Some(loc) = program.uniforms.get("u_eye_hi") {
             gl.uniform2f(Some(loc), eye_hi[0], eye_hi[1]);
@@ -4300,11 +4227,11 @@ impl Renderer {
 
     fn create_path_sector_buffers(
         &self,
-        data: &Int32Array,
+        data: &JsNmArray,
         batch: &mut BufferUploadBatch<'_>,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let raw = data.to_vec();
-        let (hi, lo) = Self::split_path_sector_hi_lo(&raw);
+        let raw = data.to_nm_coords();
+        let (hi, lo) = raw.split_path_sector_hi_lo();
         let hi_buffer = self
             .gl
             .create_buffer()
@@ -4432,16 +4359,16 @@ impl Renderer {
     fn create_hi_lo_pair_buffers_from_js_arrays(
         batch: &mut BufferUploadBatch<'_>,
         gl: &WebGl2RenderingContext,
-        x: &Int32Array,
-        y: &Int32Array,
+        x: &JsNmArray,
+        y: &JsNmArray,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let rx = x.to_vec();
-        let ry = y.to_vec();
-        let (hi, lo) = Self::split_i32_pairs_hi_lo(&rx, &ry);
+        let rx = x.to_nm_coords();
+        let ry = y.to_nm_coords();
+        let (hi, lo) = NmCoords::split_pairs_hi_lo(&rx, &ry);
         Self::upload_hi_lo_batch_buffers(
             batch,
             gl,
@@ -4459,17 +4386,22 @@ impl Renderer {
     fn create_hi_lo_quad_buffers_from_js_arrays(
         batch: &mut BufferUploadBatch<'_>,
         gl: &WebGl2RenderingContext,
-        sx: &Int32Array,
-        sy: &Int32Array,
-        ex: &Int32Array,
-        ey: &Int32Array,
+        sx: &JsNmArray,
+        sy: &JsNmArray,
+        ex: &JsNmArray,
+        ey: &JsNmArray,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let (rsx, rsy, rex, rey) = (sx.to_vec(), sy.to_vec(), ex.to_vec(), ey.to_vec());
-        let (hi, lo) = Self::split_i32_quads_hi_lo(&rsx, &rsy, &rex, &rey);
+        let (rsx, rsy, rex, rey) = (
+            sx.to_nm_coords(),
+            sy.to_nm_coords(),
+            ex.to_nm_coords(),
+            ey.to_nm_coords(),
+        );
+        let (hi, lo) = NmCoords::split_quads_hi_lo(&rsx, &rsy, &rex, &rey);
         Self::upload_hi_lo_batch_buffers(
             batch,
             gl,
@@ -4522,15 +4454,15 @@ impl Renderer {
     fn create_hi_lo_attrib_buffers_from_js_array(
         batch: &mut BufferUploadBatch<'_>,
         gl: &WebGl2RenderingContext,
-        data: &Int32Array,
+        data: &JsNmArray,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         components: i32,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let raw = data.to_vec();
-        let (hi, lo) = Self::split_i32_slice_hi_lo(&raw);
+        let raw = data.to_nm_coords();
+        let (hi, lo) = raw.split_slice_hi_lo();
         let hi_buffer = Self::create_f32_attrib_buffer_from_batch_slice(
             batch, gl, &hi, program, hi_attr, components, divisor,
         )?;
@@ -4557,14 +4489,13 @@ impl Renderer {
     fn create_dim_f32_buffer_from_js_array(
         batch: &mut BufferUploadBatch<'_>,
         gl: &WebGl2RenderingContext,
-        data: &Int32Array,
+        data: &JsNmArray,
         program: &ShaderProgram,
         attr_name: &str,
         components: i32,
         divisor: u32,
     ) -> Result<WebGlBuffer, JsValue> {
-        let raw = data.to_vec();
-        let f32_data = Self::i32_slice_to_f32(&raw);
+        let f32_data = data.to_nm_coords().to_f32_vec();
         Self::create_f32_attrib_buffer_from_batch_slice(
             batch, gl, &f32_data, program, attr_name, components, divisor,
         )
@@ -4731,14 +4662,17 @@ impl Renderer {
             })
     }
 
-    fn js_i32_array(value: &JsValue, key: &str) -> Result<Int32Array, JsValue> {
-        Self::js_property(value, key)?
-            .dyn_into::<Int32Array>()
-            .map_err(|_| {
-                JsValue::from_str(&format!(
-                    "Render payload field `{key}` must be an Int32Array"
-                ))
-            })
+    fn js_nm_array(value: &JsValue, key: &str) -> Result<JsNmArray, JsValue> {
+        let prop = Self::js_property(value, key)?;
+        if let Some(arr) = prop.dyn_ref::<Int32Array>() {
+            Ok(JsNmArray::I32(arr.clone()))
+        } else if let Some(arr) = prop.dyn_ref::<Float64Array>() {
+            Ok(JsNmArray::F64(arr.clone()))
+        } else {
+            Err(JsValue::from_str(&format!(
+                "Render payload field `{key}` must be an Int32Array or Float64Array"
+            )))
+        }
     }
 
     fn js_f32_property(value: &JsValue, key: &str) -> Result<f32, JsValue> {
@@ -4794,8 +4728,12 @@ impl Renderer {
         Ok(())
     }
 
-    fn validate_non_negative_i32_slice(label: &str, values: &[i32]) -> Result<(), JsValue> {
-        if values.iter().any(|&value| value < 0) {
+    fn validate_non_negative_i32_slice(label: &str, values: &NmCoords) -> Result<(), JsValue> {
+        let has_negative = match values {
+            NmCoords::I32(v) => v.iter().any(|&value| value < 0),
+            NmCoords::F64(v) => v.iter().any(|&value| value < 0.0),
+        };
+        if has_negative {
             return Err(JsValue::from_str(&format!(
                 "Invalid Gerber layer geometry: {label} contains negative values"
             )));
@@ -5125,11 +5063,12 @@ impl Renderer {
                 sublayer_idx, PATH_SECTOR_VERTEX_FLOATS
             ));
         }
-        for vertex in path_regions
-            .sector_vertices_nm
-            .chunks_exact(PATH_SECTOR_VERTEX_FLOATS)
-        {
-            if vertex[4] < 0 {
+        for vertex_idx in 0..(path_regions.sector_vertices_nm.len() / PATH_SECTOR_VERTEX_FLOATS) {
+            if path_regions
+                .sector_vertices_nm
+                .at(vertex_idx * PATH_SECTOR_VERTEX_FLOATS + 4)
+                < 0
+            {
                 return Err(format!(
                     "Sublayer {} path sector radius contains a negative value",
                     sublayer_idx
@@ -5241,9 +5180,9 @@ impl Renderer {
         Ok(())
     }
 
-    fn validate_js_path_sector_vertices(values: &Int32Array) -> Result<(), JsValue> {
+    fn validate_js_path_sector_vertices(values: &JsNmArray) -> Result<(), JsValue> {
         for index in (4..values.length()).step_by(PATH_SECTOR_VERTEX_FLOATS) {
-            if values.get_index(index) < 0 {
+            if values.get_index_f64(index) < 0.0 {
                 return Err(JsValue::from_str(
                     "path region arc sector radius contains a negative value",
                 ));
@@ -6096,14 +6035,14 @@ impl Renderer {
 
     fn create_hi_lo_pair_buffers_from_slice(
         gl: &WebGl2RenderingContext,
-        x: &[i32],
-        y: &[i32],
+        x: &NmCoords,
+        y: &NmCoords,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let (hi, lo) = Self::split_i32_pairs_hi_lo(x, y);
+        let (hi, lo) = NmCoords::split_pairs_hi_lo(x, y);
         Self::upload_hi_lo_slice_buffers(
             gl,
             &hi,
@@ -6119,16 +6058,16 @@ impl Renderer {
     #[allow(clippy::too_many_arguments)]
     fn create_hi_lo_quad_buffers_from_slice(
         gl: &WebGl2RenderingContext,
-        sx: &[i32],
-        sy: &[i32],
-        ex: &[i32],
-        ey: &[i32],
+        sx: &NmCoords,
+        sy: &NmCoords,
+        ex: &NmCoords,
+        ey: &NmCoords,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let (hi, lo) = Self::split_i32_quads_hi_lo(sx, sy, ex, ey);
+        let (hi, lo) = NmCoords::split_quads_hi_lo(sx, sy, ex, ey);
         Self::upload_hi_lo_slice_buffers(
             gl,
             &hi,
@@ -6143,14 +6082,14 @@ impl Renderer {
 
     fn create_hi_lo_attrib_buffers_from_slice(
         gl: &WebGl2RenderingContext,
-        data: &[i32],
+        data: &NmCoords,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         components: i32,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let (hi, lo) = Self::split_i32_slice_hi_lo(data);
+        let (hi, lo) = data.split_slice_hi_lo();
         Self::upload_hi_lo_slice_buffers(
             gl,
             &hi,
@@ -6165,13 +6104,13 @@ impl Renderer {
 
     fn create_dim_f32_buffer_from_slice(
         gl: &WebGl2RenderingContext,
-        data: &[i32],
+        data: &NmCoords,
         program: &ShaderProgram,
         attr_name: &str,
         components: i32,
         divisor: u32,
     ) -> Result<WebGlBuffer, JsValue> {
-        let f32_data = Self::i32_slice_to_f32(data);
+        let f32_data = data.to_f32_vec();
         Self::create_f32_attrib_buffer_from_slice_with_divisor(
             gl, &f32_data, program, attr_name, components, divisor,
         )
@@ -6683,9 +6622,9 @@ impl Renderer {
     fn draw_highlight_vertices(
         &self,
         program: &ShaderProgram,
-        vertices_nm: &[i32],
+        vertices_nm: &NmCoords,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
     ) -> Result<(), JsValue> {
         if vertices_nm.len() < 6 {
             return Ok(());
@@ -6703,7 +6642,7 @@ impl Renderer {
         }
         let vertex_count = Self::checked_usize_to_i32("highlight vertex count", vertex_count)?;
 
-        let (hi, lo) = Self::split_i32_slice_hi_lo(vertices_nm);
+        let (hi, lo) = vertices_nm.split_slice_hi_lo();
         self.gl.use_program(Some(&program.program));
         self.gl.uniform_matrix3fv_with_f32_array(
             program.uniforms.get("transform"),
@@ -6915,7 +6854,7 @@ impl Renderer {
         region_start: usize,
         region_count: usize,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         set_mask: bool,
     ) -> Result<(), JsValue> {
         if region_count == 0 {
@@ -7170,7 +7109,7 @@ impl Renderer {
                 .ok_or_else(|| JsValue::from_str("Highlight program unavailable"))?;
             self.draw_highlight_vertices(
                 highlight_program,
-                &bounds_vertices,
+                &NmCoords::I32(bounds_vertices.to_vec()),
                 &bounds_transform,
                 bounds_eye_nm,
             )?;
@@ -7193,7 +7132,7 @@ impl Renderer {
     fn draw_instanced_triangles(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -7360,7 +7299,7 @@ impl Renderer {
     fn draw_instanced_triangle_templates(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -7508,7 +7447,7 @@ impl Renderer {
     fn draw_instanced_lines(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -7635,7 +7574,7 @@ impl Renderer {
     fn draw_instanced_circles(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -7796,7 +7735,7 @@ impl Renderer {
     fn draw_instanced_arcs(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -7942,7 +7881,7 @@ impl Renderer {
     fn draw_instanced_thermals(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -8088,7 +8027,7 @@ impl Renderer {
     fn draw_path_regions(
         &mut self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
@@ -8326,9 +8265,9 @@ impl Renderer {
     fn create_path_sector_buffers_from_slice(
         gl: &WebGl2RenderingContext,
         program: &ShaderProgram,
-        data: &[i32],
+        data: &NmCoords,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let (hi, lo) = Self::split_path_sector_hi_lo(data);
+        let (hi, lo) = data.split_path_sector_hi_lo();
         let hi_buffer = gl
             .create_buffer()
             .ok_or_else(|| JsValue::from_str("Failed to create path sector buffer"))?;
@@ -8418,7 +8357,7 @@ impl Renderer {
     fn draw_path_solid_range(
         &self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         color: &[f32; 4],
         vao: Option<&web_sys::WebGlVertexArrayObject>,
         start: i32,
@@ -8452,7 +8391,7 @@ impl Renderer {
     fn draw_path_sector_range(
         &self,
         transform: &[f32; 9],
-        eye_nm: [i32; 2],
+        eye_nm: [i64; 2],
         buffer_cache: &BufferCache,
         start: i32,
         count: i32,

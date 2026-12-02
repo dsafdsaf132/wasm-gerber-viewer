@@ -823,8 +823,8 @@ fn lines_arcs_and_surfaces_become_geometry() {
     let mut covers_hole = false;
     let mut covers_island = false;
     for layer in &layers {
-        let to_x = |v: i32| ((layer.origin_nm[0] + v as i64) as f64 * 1e-6) as f32;
-        let to_y = |v: i32| ((layer.origin_nm[1] + v as i64) as f64 * 1e-6) as f32;
+        let to_x = |v: i64| ((layer.origin_nm[0] + v) as f64 * 1e-6) as f32;
+        let to_y = |v: i64| ((layer.origin_nm[1] + v) as f64 * 1e-6) as f32;
         for triangle in layer.triangles.vertices_nm.chunks_exact(6) {
             let tri = [
                 [to_x(triangle[0]), to_y(triangle[1])],
@@ -1236,10 +1236,10 @@ fn zaius_sst_line_endpoints_do_not_collapse_to_origin() {
     let sublayer = &layers[0];
     assert_eq!(sublayer.lines.start_x_nm.len(), 2);
 
-    let sx0 = sublayer.origin_nm[0] + sublayer.lines.start_x_nm[0] as i64;
-    let sy0 = sublayer.origin_nm[1] + sublayer.lines.start_y_nm[0] as i64;
-    let ex0 = sublayer.origin_nm[0] + sublayer.lines.end_x_nm[0] as i64;
-    let ey0 = sublayer.origin_nm[1] + sublayer.lines.end_y_nm[0] as i64;
+    let sx0 = sublayer.origin_nm[0] + sublayer.lines.start_x_nm.at(0);
+    let sy0 = sublayer.origin_nm[1] + sublayer.lines.start_y_nm.at(0);
+    let ex0 = sublayer.origin_nm[0] + sublayer.lines.end_x_nm.at(0);
+    let ey0 = sublayer.origin_nm[1] + sublayer.lines.end_y_nm.at(0);
 
     // First line start: 8.818 in = 223.9772 mm
     assert_approx((sx0 as f64 * 1e-6) as f32, 8.818 * 25.4);

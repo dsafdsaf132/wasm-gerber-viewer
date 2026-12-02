@@ -1,4 +1,4 @@
-use crate::geometry::{Boundary, PathRegions, PATH_SECTOR_VERTEX_FLOATS};
+use crate::geometry::{Boundary, NmCoords, PathRegions, PATH_SECTOR_VERTEX_FLOATS};
 use crate::parser::geometry::{offset_primitive_by, Primitive};
 use crate::parser::{Aperture, Polarity};
 use crate::util::checked_u32_len;
@@ -21,7 +21,7 @@ const PROPERTY_HEIGHT: u32 = 1 << 2;
 const PROPERTY_ROTATION: u32 = 1 << 3;
 
 pub struct HighlightBatch {
-    pub vertices_nm: Vec<i32>,
+    pub vertices_nm: NmCoords,
     pub origin_nm: [i64; 2],
     pub clear: bool,
 }
@@ -1361,7 +1361,7 @@ impl InteractionFeature {
         let mut path_regions =
             path_regions_has_interaction_geometry(&path_regions).then(|| Box::new(path_regions));
         if let Some(path_regions) = &mut path_regions {
-            path_regions.cover_vertices_nm = Vec::new();
+            path_regions.cover_vertices_nm = NmCoords::empty();
         }
         Self::from_parts(
             kind,
@@ -1718,10 +1718,10 @@ fn path_regions_bounds(path_regions: &PathRegions) -> Option<Boundary> {
     let mut min_y = f32::INFINITY;
     let mut max_y = f32::NEG_INFINITY;
 
-    for point in path_regions.cover_vertices_nm.chunks_exact(2) {
+    for i in 0..(path_regions.cover_vertices_nm.len() / 2) {
         include_point_bounds(
-            (point[0] as f64 * 1e-6) as f32,
-            (point[1] as f64 * 1e-6) as f32,
+            (path_regions.cover_vertices_nm.at(i * 2) as f64 * 1e-6) as f32,
+            (path_regions.cover_vertices_nm.at(i * 2 + 1) as f64 * 1e-6) as f32,
             &mut min_x,
             &mut max_x,
             &mut min_y,
@@ -2286,8 +2286,8 @@ fn append_highlight_batch(batches: &mut Vec<HighlightBatch>, vertices: Vec<f32>,
             && (max_y - last.origin_nm[1]) <= i32::MAX as i64
         {
             for pair in coords_nm.chunks_exact(2) {
-                last.vertices_nm.push((pair[0] - last.origin_nm[0]) as i32);
-                last.vertices_nm.push((pair[1] - last.origin_nm[1]) as i32);
+                last.vertices_nm.push_i64(pair[0] - last.origin_nm[0]);
+                last.vertices_nm.push_i64(pair[1] - last.origin_nm[1]);
             }
             return;
         }
@@ -2296,10 +2296,11 @@ fn append_highlight_batch(batches: &mut Vec<HighlightBatch>, vertices: Vec<f32>,
     let span_x = max_x.saturating_sub(min_x);
     let span_y = max_y.saturating_sub(min_y);
     let origin_nm = [min_x + (span_x + 1) / 2, min_y + (span_y + 1) / 2];
-    let mut vertices_nm = Vec::with_capacity(coords_nm.len());
+    let wide = span_x > u32::MAX as i64 || span_y > u32::MAX as i64;
+    let mut vertices_nm = NmCoords::with_capacity(wide, coords_nm.len());
     for pair in coords_nm.chunks_exact(2) {
-        vertices_nm.push((pair[0] - origin_nm[0]) as i32);
-        vertices_nm.push((pair[1] - origin_nm[1]) as i32);
+        vertices_nm.push_i64(pair[0] - origin_nm[0]);
+        vertices_nm.push_i64(pair[1] - origin_nm[1]);
     }
 
     batches.push(HighlightBatch {
@@ -2630,10 +2631,6 @@ fn u32_array_from_js(value: &JsValue, key: &str) -> Vec<u32> {
     Uint32Array::new(&get_property(value, key).unwrap_or(JsValue::UNDEFINED)).to_vec()
 }
 
-fn i32_array_from_js(value: &JsValue, key: &str) -> Vec<i32> {
-    js_sys::Int32Array::new(&get_property(value, key).unwrap_or(JsValue::UNDEFINED)).to_vec()
-}
-
 fn usize_property_from_js(value: &JsValue, key: &str) -> Result<usize, JsValue> {
     let number = get_property(value, key)?
         .as_f64()
@@ -2762,18 +2759,11 @@ fn path_region_to_compact_js(path_regions: &PathRegions) -> Result<JsValue, JsVa
         )?);
     }
 
-    let i32_array_to_js = |values: &[i32]| -> Result<JsValue, JsValue> {
-        let len = u32::try_from(values.len())
-            .map_err(|_| JsValue::from_str("Compact path region array exceeds u32 length"))?;
-        let array = js_sys::Int32Array::new_with_length(len);
-        array.copy_from(values);
-        Ok(array.into())
-    };
     let object = Object::new();
     set_property(
         &object,
         "wedgeVertices",
-        i32_array_to_js(&path_regions.wedge_vertices_nm)?,
+        path_regions.wedge_vertices_nm.to_js()?,
     )?;
     set_property(
         &object,
@@ -2783,7 +2773,7 @@ fn path_region_to_compact_js(path_regions: &PathRegions) -> Result<JsValue, JsVa
     set_property(
         &object,
         "sectorVertices",
-        i32_array_to_js(&path_regions.sector_vertices_nm)?,
+        path_regions.sector_vertices_nm.to_js()?,
     )?;
     set_property(
         &object,
@@ -2798,12 +2788,12 @@ fn path_region_to_compact_js(path_regions: &PathRegions) -> Result<JsValue, JsVa
     set_property(
         &object,
         "coverVertices",
-        i32_array_to_js(&path_regions.cover_vertices_nm)?,
+        path_regions.cover_vertices_nm.to_js()?,
     )?;
     set_property(
         &object,
         "clearVertices",
-        i32_array_to_js(&path_regions.clear_vertices_nm)?,
+        path_regions.clear_vertices_nm.to_js()?,
     )?;
     set_property(
         &object,
@@ -2840,12 +2830,12 @@ fn path_region_from_compact_js(value: &JsValue) -> Result<PathRegions, JsValue> 
         ));
     }
     let mut path_regions = PathRegions::new_with_nm(
-        i32_array_from_js(value, "wedgeVertices"),
+        NmCoords::from_js(value, "wedgeVertices")?,
         u32_array_from_js(value, "wedgeVertexOffsets"),
-        i32_array_from_js(value, "sectorVertices"),
+        NmCoords::from_js(value, "sectorVertices")?,
         u32_array_from_js(value, "sectorVertexOffsets"),
-        i32_array_from_js(value, "coverVertices"),
-        i32_array_from_js(value, "clearVertices"),
+        NmCoords::from_js(value, "coverVertices")?,
+        NmCoords::from_js(value, "clearVertices")?,
     );
     validate_compact_path_region(&path_regions)?;
 
@@ -2976,11 +2966,12 @@ fn validate_compact_path_region_invariant(path_regions: &PathRegions) -> Result<
         path_regions.sector_vertices_nm.len() / PATH_SECTOR_VERTEX_FLOATS,
         region_count,
     )?;
-    for vertex in path_regions
-        .sector_vertices_nm
-        .chunks_exact(PATH_SECTOR_VERTEX_FLOATS)
-    {
-        if vertex[4] < 0 {
+    for idx in 0..(path_regions.sector_vertices_nm.len() / PATH_SECTOR_VERTEX_FLOATS) {
+        if path_regions
+            .sector_vertices_nm
+            .at(idx * PATH_SECTOR_VERTEX_FLOATS + 4)
+            < 0
+        {
             return Err("compact path sector radius contains a negative value");
         }
     }
