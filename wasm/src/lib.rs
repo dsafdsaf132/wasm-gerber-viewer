@@ -16,7 +16,9 @@ mod util;
 use crate::drill::{
     parse_drill_with_offset, parse_drill_with_offset_and_interactions, DrillParseResult,
 };
-use crate::geometry::{gerber_data_layers_from_js, gerber_data_layers_to_js, Boundary, GerberData};
+use crate::geometry::{
+    gerber_data_layers_from_js, gerber_data_layers_into_js, Boundary, GerberData,
+};
 use crate::interaction::InteractionLayer;
 use crate::parser::{
     parse_gerber_payload_with_progress, GerberParser, ParseProgress, ParseStage, ParsedGerberLayer,
@@ -91,8 +93,8 @@ pub fn reserve_input_capacity(byte_count: usize) -> Result<(), JsValue> {
 
 fn parse_layer_data(
     content: &str,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
     preserve_arc_regions: bool,
     arc_tessellation_quality: u32,
     preserve_region_source_contours: bool,
@@ -107,7 +109,7 @@ fn parse_layer_data(
 
     if offset_x != 0.0 || offset_y != 0.0 {
         for layer in &mut gerber_data_layers {
-            layer.translate(offset_x, offset_y);
+            layer.translate_f64(offset_x, offset_y);
         }
     }
 
@@ -127,8 +129,8 @@ fn parse_layer_data(
 
 fn parse_layer_payload_data(
     content: &str,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
     preserve_arc_regions: bool,
     arc_tessellation_quality: u32,
     collect_interactions: bool,
@@ -148,10 +150,10 @@ fn parse_layer_payload_data(
 
     if offset_x != 0.0 || offset_y != 0.0 {
         for layer in &mut payload.render_layers {
-            layer.translate(offset_x, offset_y);
+            layer.translate_f64(offset_x, offset_y);
         }
         if let Some(interaction_layer) = &mut payload.interaction_layer {
-            interaction_layer.translate(offset_x, offset_y);
+            interaction_layer.translate_f64(offset_x, offset_y);
         }
     }
 
@@ -169,18 +171,19 @@ fn parse_layer_payload_data(
 #[wasm_bindgen]
 pub fn parse_gerber_layer(
     content: String,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
 ) -> Result<JsValue, JsValue> {
     let gerber_data_layers = parse_layer_data(&content, offset_x, offset_y, true, 1, false)?;
-    gerber_data_layers_to_js(&gerber_data_layers)
+    drop(content);
+    gerber_data_layers_into_js(gerber_data_layers)
 }
 
 #[wasm_bindgen]
 pub fn parse_gerber_layer_with_options(
     content: String,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
     preserve_arc_regions: bool,
     arc_tessellation_quality: u32,
 ) -> Result<JsValue, JsValue> {
@@ -192,14 +195,15 @@ pub fn parse_gerber_layer_with_options(
         arc_tessellation_quality,
         false,
     )?;
-    gerber_data_layers_to_js(&gerber_data_layers)
+    drop(content);
+    gerber_data_layers_into_js(gerber_data_layers)
 }
 
 #[wasm_bindgen]
 pub fn parse_gerber_layer_payload_with_options(
     content: String,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
     preserve_arc_regions: bool,
     arc_tessellation_quality: u32,
 ) -> Result<JsValue, JsValue> {
@@ -212,6 +216,7 @@ pub fn parse_gerber_layer_payload_with_options(
         true,
         None,
     )?;
+    drop(content);
     parsed_layer_payload_to_js(payload)
 }
 
@@ -225,8 +230,8 @@ pub fn parse_gerber_layer_payload_with_options(
 #[wasm_bindgen]
 pub fn parse_gerber_layer_payload_with_progress(
     content: String,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
     preserve_arc_regions: bool,
     arc_tessellation_quality: u32,
     collect_interactions: bool,
@@ -252,24 +257,23 @@ pub fn parse_gerber_layer_payload_with_progress(
             parse_report(stage.as_str(), done, total)
         })),
     )?;
+    drop(content);
     report("packing", 0, 1);
     parsed_layer_payload_to_js(payload)
 }
 
 fn parsed_layer_payload_to_js(payload: ParsedGerberLayer) -> Result<JsValue, JsValue> {
     let object = Object::new();
-    Reflect::set(
-        &object,
-        &JsValue::from_str("renderPayload"),
-        &gerber_data_layers_to_js(&payload.render_layers)?,
-    )?;
+    let render_js = gerber_data_layers_into_js(payload.render_layers)?;
+    Reflect::set(&object, &JsValue::from_str("renderPayload"), &render_js)?;
+    let interaction_js = match payload.interaction_layer {
+        Some(layer) => layer.to_compact_js()?,
+        None => JsValue::NULL,
+    };
     Reflect::set(
         &object,
         &JsValue::from_str("interactionPayload"),
-        &match payload.interaction_layer {
-            Some(layer) => layer.to_compact_js()?,
-            None => JsValue::NULL,
-        },
+        &interaction_js,
     )?;
     Ok(object.into())
 }
@@ -279,12 +283,12 @@ fn drill_parse_result_to_js(drill: DrillParseResult) -> Result<JsValue, JsValue>
     Reflect::set(
         &object,
         &JsValue::from_str("outlineLayer"),
-        &gerber_data_layers_to_js(&[drill.outline_layer])?,
+        &gerber_data_layers_into_js(vec![drill.outline_layer])?,
     )?;
     Reflect::set(
         &object,
         &JsValue::from_str("fillLayer"),
-        &gerber_data_layers_to_js(&[drill.fill_layer])?,
+        &gerber_data_layers_into_js(vec![drill.fill_layer])?,
     )?;
     Reflect::set(
         &object,
@@ -322,8 +326,8 @@ pub fn take_last_odb_diagnostics() -> Option<String> {
 #[wasm_bindgen]
 pub fn parse_drill_layer(
     content: String,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
 ) -> Result<JsValue, JsValue> {
     let drill = parse_drill_with_offset(&content, DRILL_OUTLINE_WIDTH_MM, offset_x, offset_y)?;
     drill_parse_result_to_js(drill)
@@ -333,8 +337,8 @@ pub fn parse_drill_layer(
 #[wasm_bindgen]
 pub fn parse_drill_layer_payload(
     content: String,
-    offset_x: f32,
-    offset_y: f32,
+    offset_x: f64,
+    offset_y: f64,
     collect_interactions: bool,
 ) -> Result<JsValue, JsValue> {
     let drill = if collect_interactions {
@@ -805,8 +809,8 @@ impl GerberProcessor {
     pub fn add_layer_with_offset(
         &mut self,
         content: String,
-        offset_x: f32,
-        offset_y: f32,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<u32, JsValue> {
         if self.interaction_enabled {
             let payload = parse_layer_payload_data(
@@ -878,16 +882,16 @@ impl GerberProcessor {
     ) -> Result<u32, JsValue> {
         let target_layers = parse_layer_data(
             &target_content,
-            target_offset_x,
-            target_offset_y,
+            target_offset_x.into(),
+            target_offset_y.into(),
             target_preserve_arc_regions,
             target_arc_tessellation_quality,
             false,
         )?;
         let outline_layers = parse_layer_data(
             &outline_content,
-            outline_offset_x,
-            outline_offset_y,
+            outline_offset_x.into(),
+            outline_offset_y.into(),
             outline_preserve_arc_regions,
             outline_arc_tessellation_quality,
             true,
@@ -944,8 +948,8 @@ impl GerberProcessor {
     ) -> Result<u32, JsValue> {
         let target_layers = parse_layer_data(
             &target_content,
-            target_offset_x,
-            target_offset_y,
+            target_offset_x.into(),
+            target_offset_y.into(),
             target_preserve_arc_regions,
             target_arc_tessellation_quality,
             false,
@@ -977,8 +981,8 @@ impl GerberProcessor {
     pub fn add_drill_layer_with_offset(
         &mut self,
         content: String,
-        offset_x: f32,
-        offset_y: f32,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<JsValue, JsValue> {
         let drill = if self.interaction_enabled {
             parse_drill_with_offset_and_interactions(
@@ -1157,8 +1161,8 @@ impl GerberProcessor {
         }
         let outline_layers = parse_layer_data(
             &outline_content,
-            outline_offset_x,
-            outline_offset_y,
+            outline_offset_x.into(),
+            outline_offset_y.into(),
             outline_preserve_arc_regions,
             outline_arc_tessellation_quality,
             true,
@@ -1388,10 +1392,10 @@ impl GerberProcessor {
     pub fn render_composite_selection(
         &mut self,
         composite_id: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<String, JsValue> {
         self.renderer
             .as_mut()
@@ -1412,10 +1416,10 @@ impl GerberProcessor {
         composite_id: u32,
         x: i32,
         y: i32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<i32, JsValue> {
         self.renderer
             .as_mut()
@@ -1436,10 +1440,10 @@ impl GerberProcessor {
         &mut self,
         composite_id: u32,
         selected_code: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<String, JsValue> {
         let rendered = self
             .renderer
@@ -1563,8 +1567,8 @@ impl GerberProcessor {
         &mut self,
         layer_id: u32,
         content: String,
-        offset_x: f32,
-        offset_y: f32,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<(), JsValue> {
         if !self.interaction_enabled {
             return Ok(());
@@ -1667,10 +1671,10 @@ impl GerberProcessor {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<String, JsValue> {
         if let Some(renderer) = &mut self.renderer {
@@ -1697,10 +1701,10 @@ impl GerberProcessor {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<String, JsValue> {
@@ -1729,10 +1733,10 @@ impl GerberProcessor {
         active_layer_ids: &[u32],
         color_data: &[f32],
         blend_modes: &[u8],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<String, JsValue> {
@@ -1789,10 +1793,10 @@ impl GerberProcessor {
         &mut self,
         layer_id: u32,
         feature_id: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
     ) -> Result<String, JsValue> {
         if !self.interaction_enabled {
             return Ok("highlight_skipped".to_string());
@@ -1837,10 +1841,10 @@ impl GerberProcessor {
         &mut self,
         active_layer_ids: &[u32],
         color_data: &[f32],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<Vec<u8>, JsValue> {
@@ -1868,10 +1872,10 @@ impl GerberProcessor {
         active_layer_ids: &[u32],
         color_data: &[f32],
         blend_modes: &[u8],
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
         clear_canvas: bool,
     ) -> Result<Vec<u8>, JsValue> {
@@ -1910,10 +1914,10 @@ impl GerberProcessor {
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<String, JsValue> {
         if let Some(renderer) = &mut self.renderer {
@@ -1952,10 +1956,10 @@ impl GerberProcessor {
         tile_y: u32,
         tile_width: u32,
         tile_height: u32,
-        zoom_x: f32,
-        zoom_y: f32,
-        offset_x: f32,
-        offset_y: f32,
+        zoom_x: f64,
+        zoom_y: f64,
+        offset_x: f64,
+        offset_y: f64,
         alpha: f32,
     ) -> Result<String, JsValue> {
         if let Some(renderer) = &mut self.renderer {

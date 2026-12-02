@@ -367,3 +367,29 @@ fn handles_numeric_overflow_gracefully() {
     };
     assert!(super::parse_omitted_decimal_number("123", extreme_fmt, "test").is_err());
 }
+
+#[test]
+fn parse_decimal_nanometers_handles_high_precision_and_rejects_inner_signs() {
+    assert_eq!(
+        super::parse_decimal_nanometers("0.30000000000000004", super::NANOMETERS_PER_MM, "test")
+            .unwrap(),
+        300_000
+    );
+    assert_eq!(
+        super::parse_decimal_nanometers("0.1234567890123", super::NANOMETERS_PER_INCH, "test")
+            .unwrap(),
+        3_135_802
+    );
+    assert_eq!(
+        super::parse_decimal_nanometers(
+            "-0.12345678901234567890",
+            super::NANOMETERS_PER_MM,
+            "test"
+        )
+        .unwrap(),
+        -123_457
+    );
+    assert!(super::parse_decimal_nanometers("1.-5", super::NANOMETERS_PER_MM, "test").is_err());
+    assert!(super::parse_decimal_nanometers("--1.5", super::NANOMETERS_PER_MM, "test").is_err());
+    assert!(super::parse_decimal_nanometers("1.+5", super::NANOMETERS_PER_MM, "test").is_err());
+}

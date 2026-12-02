@@ -53,7 +53,7 @@ for (const variant of ["32", "64"]) {
           };
         }
       }
-      for (const name of ["bufferData", "bufferSubData", "vertexAttribPointer", "getError"]) {
+      for (const name of ["bufferData", "bufferSubData", "vertexAttribPointer", "vertexAttribIPointer", "getError"]) {
         const original = gl[name].bind(gl);
         originals.set(name, original);
         gl[name] = (...args) => {
@@ -117,13 +117,17 @@ for (const variant of ["32", "64"]) {
           "%FSLAX24Y24*%%MOMM*%%ADD10C,1*%D10*X0Y0D03*M02*", 0, 0, true, 1,
         ).renderPayload;
         const first = tiny.sublayers[0];
-        const invalidCircles = { ...first, circles: { ...first.circles, y: new Float32Array(0) } };
+        const invalidCircles = {
+          ...first,
+          circles: { ...first.circles, y: new Int32Array(0) },
+        };
         const earlyReturnPayloads = [
           { ...tiny, sublayers: [first, { pathRegions: {} }] },
           { ...tiny, sublayers: [first, { ...first, boundary: { ...first.boundary, minX: NaN } }] },
           { ...tiny, sublayers: [first, invalidCircles] },
           { ...tiny, sublayers: [{ ...invalidCircles, triangles: {
-            ...first.triangles, vertices: new Float32Array([0, 0, 1, 0, 0, 1]),
+            ...first.triangles,
+            vertices: new Int32Array([0, 0, 1_000_000, 0, 0, 1_000_000]),
           } }] },
         ];
         const earlyReturns = [];
@@ -190,9 +194,9 @@ for (const variant of ["32", "64"]) {
         const byteChecks = [];
         for (const length of [3 * 1024 * 1024 / 4, 8 * 1024 * 1024 / 4,
           16 * 1024 * 1024 / 4, 16 * 1024 * 1024 / 4 + 1]) {
-          circles.x = new Float32Array(length);
-          circles.y = new Float32Array(length);
-          circles.radius = new Float32Array(length).fill(0.5);
+          circles.x = new Int32Array(length);
+          circles.y = new Int32Array(length);
+          circles.radius = new Int32Array(length).fill(500_000);
           reset();
           const large = processor.add_render_payload(circle);
           byteChecks.push([...queryUploads]);
@@ -204,7 +208,7 @@ for (const variant of ["32", "64"]) {
         const thresholdErrors = [];
         const thresholdLeaks = [];
         for (const name of ["bufferData", "bufferSubData", "vertexAttribPointer"]) {
-          for (const occurrence of [1, 3]) {
+          for (const occurrence of name === "vertexAttribPointer" ? [1, 3] : [1, 2]) {
             reset(); operation = name; remaining = occurrence;
             attributeFailure = name === "vertexAttribPointer";
             try { processor.add_render_payload(circle); thresholdErrors.push("missing error"); }
@@ -251,10 +255,10 @@ for (const variant of ["32", "64"]) {
     expect(result.survivingReference.every(Boolean)).toBe(true);
     expect(result.bufferCount).toBeGreaterThan(16);
     expect(result.checks.filter((count) => count > 0)).toEqual([result.bufferCount]);
-    expect(result.byteChecks[0].filter((count) => count > 0)).toEqual([3]);
-    expect(result.byteChecks[1].filter((count) => count > 0)).toEqual([2, 1]);
-    expect(result.byteChecks[2].filter((count) => count > 0)).toEqual([1, 1, 1]);
-    expect(result.byteChecks[3].filter((count) => count > 0)).toEqual([1, 1, 1]);
+    expect(result.byteChecks[0].filter((count) => count > 0)).toEqual([2]);
+    expect(result.byteChecks[1].filter((count) => count > 0)).toEqual([1, 1]);
+    expect(result.byteChecks[2].filter((count) => count > 0)).toEqual([1, 1]);
+    expect(result.byteChecks[3].filter((count) => count > 0)).toEqual([1, 1]);
     expect(result.thresholdErrors).toHaveLength(6);
     for (const error of result.thresholdErrors) expect(error).toMatch(/WebGL buffer upload batch failed/);
     for (const error of result.thresholdErrors.slice(0, 4)) expect(error).toContain("GPU allocation out of memory");
@@ -263,8 +267,8 @@ for (const variant of ["32", "64"]) {
     expect(result.hasGeometryPixels).toBe(true);
     expect(result.finalError).toBe(0);
     expect(result.alternatingSublayerCount).toBe(64);
-    expect(result.alternatingBufferCount).toBe(192);
-    expect(result.alternatingChecks.filter((count) => count > 0)).toEqual([192]);
+    expect(result.alternatingBufferCount).toBe(128);
+    expect(result.alternatingChecks.filter((count) => count > 0)).toEqual([128]);
     expect(result.alternatingPixelsEqual).toBe(true);
     expect(result.crossLayerErrors[0]).toContain("GPU allocation out of memory");
     expect(result.crossLayerErrors[1]).toMatch(/WebGL buffer upload batch failed/);

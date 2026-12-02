@@ -1,12 +1,12 @@
 #version 300 es
 precision highp float;
 in vec2 position;
-in float start_x_instance;
-in float start_y_instance;
-in float end_x_instance;
-in float end_y_instance;
+in vec4 start_end_hi;
+in vec4 start_end_lo;
 in float width_instance;
 uniform mat3 transform;
+uniform vec2 u_eye_hi;
+uniform vec2 u_eye_lo;
 uniform vec2 viewport_size;
 uniform float minimum_feature_pixels;
 uniform float inner_outline_pixels;
@@ -15,8 +15,9 @@ out highp float vSide;
 out highp float vInnerSide;
 
 void main() {
-    vec2 start = vec2(start_x_instance, start_y_instance);
-    vec2 end = vec2(end_x_instance, end_y_instance);
+    // Relative-To-Eye: hi + lo subtraction preserves exact 1nm deltas via Sterbenz's Lemma
+    vec2 start = ((start_end_hi.xy - u_eye_hi) + (start_end_lo.xy - u_eye_lo)) * 0.000001;
+    vec2 end = ((start_end_hi.zw - u_eye_hi) + (start_end_lo.zw - u_eye_lo)) * 0.000001;
 
     // Compute line segment direction and normal in world space
     vec2 lineWorld = end - start;
@@ -29,7 +30,7 @@ void main() {
     vec2 normalClip = mat2(transform) * worldNormal;
     float pixelsPerWorld = length(normalClip * viewport_size * 0.5);
 
-    float baseHalfWidthWorld = width_instance * 0.5;
+    float baseHalfWidthWorld = width_instance * 0.0000005;
     float halfWidthPixels = baseHalfWidthWorld * pixelsPerWorld;
 
     // Minimum feature clamping and outline calculations
@@ -47,7 +48,7 @@ void main() {
         ? effectiveHalfWidthWorld / totalHalfWidthWorld
         : 0.0;
 
-    // Compute vertex directly in world coordinates
+    // Compute vertex in world coordinates
     float t = position.x * 0.5 + 0.5;
     vec2 centerWorld = mix(start, end, t);
     vec2 vertexWorld = centerWorld + worldNormal * (position.y * totalHalfWidthWorld);

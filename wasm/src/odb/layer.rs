@@ -385,17 +385,25 @@ impl Driver<'_> {
     ) -> Result<(), String> {
         let parser = &mut *self.parser;
         let state = &mut parser.current_state;
-        state.current_aperture = code.to_string();
-        state.x = xs;
-        state.y = ys;
+        if state.current_aperture != code {
+            state.current_aperture.clear();
+            state.current_aperture.push_str(code);
+        }
+        state.set_point(xs, ys);
         let (i, j) = match arc {
             Some((xc, yc, cw)) => {
-                state.interpolation_mode =
-                    if cw { "clockwise" } else { "counterclockwise" }.to_string();
+                let mode = if cw { "clockwise" } else { "counterclockwise" };
+                if state.interpolation_mode != mode {
+                    state.interpolation_mode.clear();
+                    state.interpolation_mode.push_str(mode);
+                }
                 (xc - xs, yc - ys)
             }
             None => {
-                state.interpolation_mode = "linear".to_string();
+                if state.interpolation_mode != "linear" {
+                    state.interpolation_mode.clear();
+                    state.interpolation_mode.push_str("linear");
+                }
                 (0.0, 0.0)
             }
         };
@@ -429,9 +437,11 @@ impl Driver<'_> {
             j,
             arc_command,
         )?;
-        state.x = xe;
-        state.y = ye;
-        state.interpolation_mode = "linear".to_string();
+        state.set_point(xe, ye);
+        if state.interpolation_mode != "linear" {
+            state.interpolation_mode.clear();
+            state.interpolation_mode.push_str("linear");
+        }
         Ok(())
     }
 
@@ -472,13 +482,9 @@ impl Driver<'_> {
             [corners[0], corners[1], corners[2]],
             [corners[0], corners[2], corners[3]],
         ] {
-            parser.current_primitives.push(Primitive::Triangle {
-                vertices,
-                exposure: 1.0,
-                hole_x: 0.0,
-                hole_y: 0.0,
-                hole_radius: 0.0,
-            });
+            parser
+                .current_primitives
+                .push(Primitive::new_triangle(vertices, 1.0, 0.0, 0.0, 0.0));
         }
         let state = &parser.current_state;
         record_primitive_delta(
@@ -562,8 +568,7 @@ impl Driver<'_> {
         let (x0, y0) = placed_point(placement, polygon.x0, polygon.y0);
         contour.push_start([x0, y0])?;
         let state = &mut self.parser.current_state;
-        state.x = x0;
-        state.y = y0;
+        state.set_point(x0, y0);
         for segment in &polygon.segments {
             let (x, y, i, j) = match *segment {
                 Segment::Line { x, y } => {
@@ -584,8 +589,7 @@ impl Driver<'_> {
                 continue;
             }
             append_region_segment(&mut contour, state, x, y, i, j)?;
-            state.x = x;
-            state.y = y;
+            state.set_point(x, y);
         }
         state.interpolation_mode = "linear".to_string();
         Ok(contour)

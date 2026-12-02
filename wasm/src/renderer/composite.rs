@@ -297,7 +297,7 @@ pub(crate) struct CompositeLayerMetadata {
     pub(crate) membership_dirty: bool,
     pub(crate) source_generations: Vec<u64>,
     pub(crate) outline_generation: Option<u64>,
-    pub(crate) transform: Option<[f32; 9]>,
+    pub(crate) transform: Option<[f64; 9]>,
     pub(crate) membership_encode_count: u64,
     pub(crate) membership_encode_pass_count: u64,
     pub(crate) last_membership_encode_pass_count: usize,

@@ -103,35 +103,17 @@ fn validate_path_region_data_accepts_five_float_sector_vertices() {
 
 #[test]
 fn validate_path_region_data_rejects_legacy_sector_stride() {
-    let path_regions = PathRegions::new(
-        vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0],
+    let path_regions = PathRegions::new_with_nm(
+        vec![0, 0, 1_000_000, 0, 0, 1_000_000],
         vec![0, 3],
+        vec![1_000_000, 0, 0, 0, 1_000_000, 0, 0],
+        vec![0, 1],
         vec![
-            1.0,
-            0.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            std::f32::consts::FRAC_PI_2,
-            0.0,
-            1.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            std::f32::consts::FRAC_PI_2,
-            2.0,
-            2.0,
-            0.0,
-            0.0,
-            1.0,
-            0.0,
-            std::f32::consts::FRAC_PI_2,
+            0, 0, 1_000_000, 0, 0, 1_000_000, 0, 1_000_000, 1_000_000, 0, 1_000_000, 1_000_000,
         ],
-        vec![0, 3],
-        vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
-        vec![0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0],
+        vec![
+            0, 0, 1_000_000, 0, 0, 1_000_000, 0, 1_000_000, 1_000_000, 0, 1_000_000, 1_000_000,
+        ],
     );
 
     assert!(Renderer::validate_path_sector_vertices_invariant(&path_regions, 0).is_err());
@@ -446,8 +428,8 @@ M02*",
 
     assert_eq!(fill_layers.len(), 1);
     assert!(fill_contours.iter().any(|contour| contour.has_arc));
-    assert!(!fill_layers[0].path_regions.wedge_vertices.is_empty());
-    assert!(!fill_layers[0].path_regions.sector_vertices.is_empty());
+    assert!(!fill_layers[0].path_regions.wedge_vertices_nm.is_empty());
+    assert!(!fill_layers[0].path_regions.sector_vertices_nm.is_empty());
 }
 
 #[test]
@@ -473,7 +455,7 @@ M02*",
 
     assert_eq!(layers.len(), 1);
     assert!(layers[0].path_regions.has_source_contours());
-    assert!(!layers[0].lines.start_x.is_empty());
+    assert!(!layers[0].lines.start_x_nm.is_empty());
 }
 
 #[test]
@@ -594,4 +576,88 @@ fn weakest_pixels_per_world_takes_the_smaller_axis() {
     let ppw = super::weakest_pixels_per_world(&rotated, 300, 300);
     assert!((ppw - 150.0).abs() < 1e-2, "{ppw}");
     assert!(super::weakest_pixels_per_world(&[0.0; 9], 300, 300) > 0.0);
+}
+
+#[test]
+fn split_i32_to_hi_lo_is_exact_across_extreme_coordinates() {
+    let samples = [
+        0,
+        1,
+        -1,
+        16_777_216,
+        -16_777_216,
+        16_777_217,
+        -16_777_217,
+        123_456_789,
+        -123_456_789,
+        i32::MAX,
+        i32::MIN,
+    ];
+    for &v in &samples {
+        let (hi, lo) = super::camera::split_i32_to_hi_lo(v);
+        assert_eq!(
+            (hi as i64) + (lo as i64),
+            v as i64,
+            "failed exact hi+lo split for {v}: hi={hi}, lo={lo}"
+        );
+        if v.unsigned_abs() <= 16_777_216 {
+            assert_eq!(lo, 0.0, "expected zero lo for {v}");
+        }
+    }
+
+    let (eye_hi, eye_lo) = super::camera::eye_nm_to_hi_lo([i32::MAX, i32::MIN]);
+    assert_eq!((eye_hi[0] as i64) + (eye_lo[0] as i64), i32::MAX as i64);
+    assert_eq!((eye_hi[1] as i64) + (eye_lo[1] as i64), i32::MIN as i64);
+}
+
+#[test]
+fn split_i32_slice_hi_lo_omits_lo_within_exact_range() {
+    let exact = [-16_777_216, -1, 0, 1, 16_777_216];
+    let (hi, lo) = Renderer::split_i32_slice_hi_lo(&exact);
+    assert_eq!(hi, vec![-16_777_216.0, -1.0, 0.0, 1.0, 16_777_216.0]);
+    assert!(lo.is_none());
+
+    let large = [16_777_216, 16_777_217, -16_777_217];
+    let (hi, lo) = Renderer::split_i32_slice_hi_lo(&large);
+    let lo = lo.expect("coordinates outside +-16,777,216 require lo buffer");
+    for ((&v, &h), &l) in large.iter().zip(hi.iter()).zip(lo.iter()) {
+        assert_eq!((h as i64) + (l as i64), v as i64);
+    }
+}
+
+#[test]
+fn split_path_sector_hi_lo_omits_lo_only_when_all_xy_fit_exact_f32() {
+    let small = [100, -200, 16_777_216, -16_777_216, 500_000_000];
+    let (hi, lo) = Renderer::split_path_sector_hi_lo(&small);
+    assert!(lo.is_none());
+    assert_eq!(hi.len(), 5);
+    assert_eq!(hi[4], 500_000_000.0);
+
+    let large = [16_777_217, 0, -16_777_217, 10, 42];
+    let (hi, lo) = Renderer::split_path_sector_hi_lo(&large);
+    let lo = lo.expect("large sector xy requires lo buffer");
+    assert_eq!(lo.len(), 4);
+    assert_eq!((hi[0] as i64) + (lo[0] as i64), 16_777_217);
+    assert_eq!((hi[1] as i64) + (lo[1] as i64), 0);
+    assert_eq!((hi[2] as i64) + (lo[2] as i64), -16_777_217);
+    assert_eq!((hi[3] as i64) + (lo[3] as i64), 10);
+    assert_eq!(hi[4], 42.0);
+}
+
+#[test]
+fn sterbenz_hi_lo_rte_delta_matches_exact_i64_difference_when_close() {
+    let cases = [
+        (500_000_001_i32, 500_000_000_i32),
+        (1_234_567_890, 1_234_567_800),
+        (-987_654_321, -987_654_000),
+        (i32::MAX, i32::MAX - 123),
+        (i32::MIN + 77, i32::MIN),
+    ];
+    for (coord, eye) in cases {
+        let (x_hi, x_lo) = super::camera::split_i32_to_hi_lo(coord);
+        let (e_hi, e_lo) = super::camera::split_i32_to_hi_lo(eye);
+        let delta_f32 = (x_hi - e_hi) + (x_lo - e_lo);
+        let exact = (coord as i64 - eye as i64) as f32;
+        assert_eq!(delta_f32, exact, "coord={coord}, eye={eye}");
+    }
 }

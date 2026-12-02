@@ -165,12 +165,20 @@ impl ShaderPrograms {
             TRIANGLE_VERTEX_SHADER,
             TRIANGLE_FRAGMENT_SHADER,
             &[
-                "position",
-                "hole_x_instance",
-                "hole_y_instance",
+                "position_hi",
+                "position_lo",
+                "hole_hi",
+                "hole_lo",
                 "hole_radius_instance",
             ],
-            &["transform", "color", "anti_aliasing", "pixels_per_world"],
+            &[
+                "transform",
+                "u_eye_hi",
+                "u_eye_lo",
+                "color",
+                "anti_aliasing",
+                "pixels_per_world",
+            ],
         )?;
         pending.track(&triangle);
 
@@ -178,8 +186,8 @@ impl ShaderPrograms {
             gl,
             TRIANGLE_TEMPLATE_VERTEX_SHADER,
             TRIANGLE_TEMPLATE_FRAGMENT_SHADER,
-            &["position", "instance_x", "instance_y"],
-            &["transform", "color"],
+            &["position", "instance_hi", "instance_lo"],
+            &["transform", "u_eye_hi", "u_eye_lo", "color"],
         )?;
         pending.track(&triangle_template);
 
@@ -187,16 +195,11 @@ impl ShaderPrograms {
             gl,
             LINE_VERTEX_SHADER,
             LINE_FRAGMENT_SHADER,
-            &[
-                "position",
-                "start_x_instance",
-                "start_y_instance",
-                "end_x_instance",
-                "end_y_instance",
-                "width_instance",
-            ],
+            &["position", "start_end_hi", "start_end_lo", "width_instance"],
             &[
                 "transform",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
                 "viewport_size",
                 "minimum_feature_pixels",
@@ -210,16 +213,12 @@ impl ShaderPrograms {
             gl,
             CIRCLE_VERTEX_SHADER,
             CIRCLE_FRAGMENT_SHADER,
-            &[
-                "position",
-                "center_x_instance",
-                "center_y_instance",
-                "radius_instance",
-            ],
+            &["position", "center_hi", "center_lo", "radius_instance"],
             &[
                 "transform",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
-                "viewport_size",
                 "anti_aliasing",
                 "pixels_per_world",
                 "inner_outline_pixels",
@@ -234,14 +233,21 @@ impl ShaderPrograms {
             CIRCLE_HOLED_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_hi",
+                "center_lo",
                 "radius_instance",
-                "hole_x_instance",
-                "hole_y_instance",
+                "hole_hi",
+                "hole_lo",
                 "hole_radius_instance",
             ],
-            &["transform", "color", "anti_aliasing", "pixels_per_world"],
+            &[
+                "transform",
+                "u_eye_hi",
+                "u_eye_lo",
+                "color",
+                "anti_aliasing",
+                "pixels_per_world",
+            ],
         )?;
         pending.track(&circle_holed);
 
@@ -251,8 +257,8 @@ impl ShaderPrograms {
             ARC_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_hi",
+                "center_lo",
                 "radius_instance",
                 "startAngle_instance",
                 "sweepAngle_instance",
@@ -260,8 +266,9 @@ impl ShaderPrograms {
             ],
             &[
                 "transform",
+                "u_eye_hi",
+                "u_eye_lo",
                 "color",
-                "viewport_size",
                 "minimum_feature_pixels",
                 "anti_aliasing",
                 "pixels_per_world",
@@ -277,14 +284,14 @@ impl ShaderPrograms {
             THERMAL_FRAGMENT_SHADER,
             &[
                 "position",
-                "center_x_instance",
-                "center_y_instance",
+                "center_hi",
+                "center_lo",
                 "outer_diameter_instance",
                 "inner_diameter_instance",
                 "gap_thickness_instance",
                 "rotation_instance",
             ],
-            &["transform", "color"],
+            &["transform", "u_eye_hi", "u_eye_lo", "color"],
         )?;
         pending.track(&thermal);
 
@@ -301,8 +308,14 @@ impl ShaderPrograms {
             gl,
             PATH_SOLID_VERTEX_SHADER,
             PATH_SOLID_FRAGMENT_SHADER,
-            &["position"],
-            &["transform", "color", "bounds_padding"],
+            &["position_hi", "position_lo"],
+            &[
+                "transform",
+                "u_eye_hi",
+                "u_eye_lo",
+                "color",
+                "bounds_padding",
+            ],
         )?;
         pending.track(&path_solid);
 
@@ -310,8 +323,20 @@ impl ShaderPrograms {
             gl,
             PATH_SECTOR_VERTEX_SHADER,
             PATH_SECTOR_FRAGMENT_SHADER,
-            &["position", "center", "radius"],
-            &["transform", "anti_aliasing", "pixels_per_world"],
+            &[
+                "position_hi",
+                "position_lo",
+                "center_hi",
+                "center_lo",
+                "radius",
+            ],
+            &[
+                "transform",
+                "u_eye_hi",
+                "u_eye_lo",
+                "anti_aliasing",
+                "pixels_per_world",
+            ],
         )?;
         pending.track(&path_sector);
 
