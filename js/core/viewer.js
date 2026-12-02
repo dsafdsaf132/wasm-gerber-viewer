@@ -775,8 +775,14 @@ class GerberParseWorkerPool {
     this.fallbackWorker = null;
   }
 
-  retryWithFallback(task, errorMessage) {
+  retryWithFallback(
+    task,
+    errorMessage,
+    { retryVariant = this.fallbackWasmVariant, serialWait = false } = {},
+  ) {
     task.fallbackReason = errorMessage;
+    task.retryVariant = retryVariant;
+    task.serialWait = serialWait;
     // The parse starts over; until the retry reports, it has done nothing.
     this.reportTaskProgress(task, { stage: "commands", done: 0, total: 1 }, true);
     this.fallbackQueue.push(task);
@@ -795,12 +801,31 @@ class GerberParseWorkerPool {
     }
   }
 
+  terminatePoolWorkers() {
+    for (const worker of this.workers) {
+      worker.terminate();
+    }
+    this.workers = [];
+    this.idleWorkers = [];
+  }
+
   pumpFallback() {
     if (this.fallbackWorker || this.fallbackQueue.length === 0) {
       return;
     }
 
+    const nextTask = this.fallbackQueue[0];
+    if (nextTask.serialWait) {
+      if (this.activeTasks.size > 0 || this.queue.length > 0) {
+        return;
+      }
+      // Free parallel workers before retrying on a single isolated worker so
+      // peak memory is limited to one worker instance.
+      this.terminatePoolWorkers();
+    }
+
     const task = this.fallbackQueue.shift();
+    const retryVariant = task.retryVariant ?? this.fallbackWasmVariant;
     const finish = (settle) => {
       if (this.fallbackTask !== task) return;
       this.fallbackTask = null;
@@ -813,7 +838,7 @@ class GerberParseWorkerPool {
       finish(() =>
         task.reject(
           new Error(
-            `${message} (${this.fallbackWasmVariant} retry after ${this.wasmVariant} failed: ${task.fallbackReason})`,
+            `${message} (${retryVariant} retry after ${this.wasmVariant} failed: ${task.fallbackReason})`,
           ),
         ),
       );
@@ -836,7 +861,8 @@ class GerberParseWorkerPool {
               renderPayload: event.data.parsedLayer,
               interactionPayload: event.data.interactionPayload ?? null,
               odbDiagnostics: event.data.odbDiagnostics ?? null,
-              wasmVariant: this.fallbackWasmVariant,
+              wasmVariant: retryVariant,
+              singleWorkerRetry: Boolean(task.serialWait),
               fallbackReason: task.fallbackReason,
             }),
           );
@@ -848,7 +874,7 @@ class GerberParseWorkerPool {
         event?.preventDefault?.();
         fail(getWorkerErrorEventMessage(event));
       });
-      worker.postMessage(this.createTaskMessage(task, this.fallbackWasmVariant));
+      worker.postMessage(this.createTaskMessage(task, retryVariant));
     } catch (error) {
       this.fallbackTask = task;
       fail(getErrorMessage(error));
@@ -951,7 +977,22 @@ class GerberParseWorkerPool {
       if (this.fallbackWasmVariant && event.data.memoryExhausted) {
         // The instance that ran out of memory may have trapped mid-parse.
         shouldRecycle = true;
-        this.retryWithFallback(task, errorMessage);
+        this.retryWithFallback(task, errorMessage, {
+          retryVariant: this.fallbackWasmVariant,
+          serialWait: false,
+        });
+      } else if (
+        !this.fallbackWasmVariant &&
+        event.data.memoryExhausted &&
+        this.targetWorkerCount > 1 &&
+        !task.retriedSingleWorker
+      ) {
+        shouldRecycle = true;
+        task.retriedSingleWorker = true;
+        this.retryWithFallback(task, errorMessage, {
+          retryVariant: this.wasmVariant,
+          serialWait: true,
+        });
       } else {
         const error = new Error(errorMessage);
         error.wasmFailure = {
@@ -971,6 +1012,9 @@ class GerberParseWorkerPool {
     }
 
     this.pump();
+    if (this.activeTasks.size === 0 && this.queue.length === 0) {
+      this.pumpFallback();
+    }
   }
 
   shouldRecycleWorker(memory) {
@@ -5073,14 +5117,13 @@ export class GerberViewer {
     if (note) this.addDiagnostic("warning", name, note);
   }
 
-  /** Notes a layer the wasm32 parser ran out of memory on and memory64 parsed. */
+  /** Notes a layer that ran out of memory in the worker pool and succeeded on retry. */
   reportMemory64Reparse(name, parseResult) {
     if (!parseResult?.fallbackReason) return;
-    this.addDiagnostic(
-      "warning",
-      name,
-      `Parsed with the memory64 build after the wasm32 parser ran out of memory: ${parseResult.fallbackReason}`,
-    );
+    const message = parseResult.singleWorkerRetry
+      ? `Parsed in a single worker after parallel ${parseResult.wasmVariant} parsing ran out of memory: ${parseResult.fallbackReason}`
+      : `Parsed with the memory64 build after the wasm32 parser ran out of memory: ${parseResult.fallbackReason}`;
+    this.addDiagnostic("warning", name, message);
   }
 
   async readAndParseLayerSource(
