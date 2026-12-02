@@ -4370,11 +4370,7 @@ pub fn parse_graphic_command(
     // Process X coordinate
     if let Some(x_val) = tokens.x {
         let new_x_nm = convert_coordinate_nm(x_val, 'x', &state.format_spec, state.unit_multiplier);
-        let new_x = if (state.unit_multiplier - 25.4).abs() < 1e-4 {
-            (new_x_nm as f64 / 1_000_000.0) as f32
-        } else {
-            convert_coordinate(x_val, 'x', &state.format_spec, state.unit_multiplier)
-        } * state.scale;
+        let new_x = (new_x_nm as f64 * 1e-6) as f32 * state.scale;
         let scaled_x_nm = if state.scale == 1.0 {
             new_x_nm
         } else {
@@ -4392,11 +4388,7 @@ pub fn parse_graphic_command(
     // Process Y coordinate
     if let Some(y_val) = tokens.y {
         let new_y_nm = convert_coordinate_nm(y_val, 'y', &state.format_spec, state.unit_multiplier);
-        let new_y = if (state.unit_multiplier - 25.4).abs() < 1e-4 {
-            (new_y_nm as f64 / 1_000_000.0) as f32
-        } else {
-            convert_coordinate(y_val, 'y', &state.format_spec, state.unit_multiplier)
-        } * state.scale;
+        let new_y = (new_y_nm as f64 * 1e-6) as f32 * state.scale;
         let scaled_y_nm = if state.scale == 1.0 {
             new_y_nm
         } else {

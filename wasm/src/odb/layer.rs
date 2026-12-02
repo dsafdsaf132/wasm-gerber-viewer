@@ -385,16 +385,25 @@ impl Driver<'_> {
     ) -> Result<(), String> {
         let parser = &mut *self.parser;
         let state = &mut parser.current_state;
-        state.current_aperture = code.to_string();
+        if state.current_aperture != code {
+            state.current_aperture.clear();
+            state.current_aperture.push_str(code);
+        }
         state.set_point(xs, ys);
         let (i, j) = match arc {
             Some((xc, yc, cw)) => {
-                state.interpolation_mode =
-                    if cw { "clockwise" } else { "counterclockwise" }.to_string();
+                let mode = if cw { "clockwise" } else { "counterclockwise" };
+                if state.interpolation_mode != mode {
+                    state.interpolation_mode.clear();
+                    state.interpolation_mode.push_str(mode);
+                }
                 (xc - xs, yc - ys)
             }
             None => {
-                state.interpolation_mode = "linear".to_string();
+                if state.interpolation_mode != "linear" {
+                    state.interpolation_mode.clear();
+                    state.interpolation_mode.push_str("linear");
+                }
                 (0.0, 0.0)
             }
         };
@@ -429,7 +438,10 @@ impl Driver<'_> {
             arc_command,
         )?;
         state.set_point(xe, ye);
-        state.interpolation_mode = "linear".to_string();
+        if state.interpolation_mode != "linear" {
+            state.interpolation_mode.clear();
+            state.interpolation_mode.push_str("linear");
+        }
         Ok(())
     }
 

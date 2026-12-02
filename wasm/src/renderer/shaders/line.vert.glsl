@@ -1,14 +1,8 @@
 #version 300 es
 precision highp float;
 in vec2 position;
-in float start_x_hi;
-in float start_x_lo;
-in float start_y_hi;
-in float start_y_lo;
-in float end_x_hi;
-in float end_x_lo;
-in float end_y_hi;
-in float end_y_lo;
+in vec4 start_end_hi;
+in vec4 start_end_lo;
 in float width_instance;
 uniform mat3 transform;
 uniform vec2 u_eye_hi;
@@ -22,8 +16,8 @@ out highp float vInnerSide;
 
 void main() {
     // Relative-To-Eye: hi + lo subtraction preserves exact 1nm deltas via Sterbenz's Lemma
-    vec2 start = ((vec2(start_x_hi, start_y_hi) - u_eye_hi) + (vec2(start_x_lo, start_y_lo) - u_eye_lo)) * 0.000001;
-    vec2 end = ((vec2(end_x_hi, end_y_hi) - u_eye_hi) + (vec2(end_x_lo, end_y_lo) - u_eye_lo)) * 0.000001;
+    vec2 start = ((start_end_hi.xy - u_eye_hi) + (start_end_lo.xy - u_eye_lo)) * 0.000001;
+    vec2 end = ((start_end_hi.zw - u_eye_hi) + (start_end_lo.zw - u_eye_lo)) * 0.000001;
 
     // Compute line segment direction and normal in world space
     vec2 lineWorld = end - start;

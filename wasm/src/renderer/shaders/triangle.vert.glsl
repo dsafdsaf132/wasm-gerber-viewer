@@ -2,10 +2,8 @@
 precision highp float;
 in vec2 position_hi;
 in vec2 position_lo;
-in float hole_x_hi;
-in float hole_x_lo;
-in float hole_y_hi;
-in float hole_y_lo;
+in vec2 hole_hi;
+in vec2 hole_lo;
 in float hole_radius_instance;
 uniform mat3 transform;
 uniform vec2 u_eye_hi;
@@ -23,7 +21,7 @@ void main() {
     gl_Position = vec4(transformed.xy, 0.0, 1.0);
     vPosition = pos_rel;
     if (hole_radius_instance > 0.0) {
-        vHoleCenter = ((vec2(hole_x_hi, hole_y_hi) - u_eye_hi) + (vec2(hole_x_lo, hole_y_lo) - u_eye_lo)) * 0.000001;
+        vHoleCenter = ((hole_hi - u_eye_hi) + (hole_lo - u_eye_lo)) * 0.000001;
         vHoleRadius = hole_radius_instance * 0.000001;
     } else {
         vHoleCenter = vec2(0.0);

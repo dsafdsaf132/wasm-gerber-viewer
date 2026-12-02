@@ -681,24 +681,30 @@ impl PrimitiveOutputBuffers {
         Ok(buffers)
     }
 
+    #[cold]
+    fn span_overflow_error() -> JsValue {
+        JsValue::from_str(
+            "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates",
+        )
+    }
+
+    #[cold]
+    fn dim_overflow_error() -> JsValue {
+        JsValue::from_str(
+            "Feature dimension exceeds maximum supported size (2.14 m) for integer nanometer coordinates",
+        )
+    }
+
     fn push_primitive(&mut self, primitive: Primitive, origin_nm: [i64; 2]) -> Result<(), JsValue> {
         if !primitive_is_renderable(&primitive) {
             return Ok(());
         }
 
         let to_rel_i32 = |coord_nm: i64, origin: i64| -> Result<i32, JsValue> {
-            i32::try_from(coord_nm - origin).map_err(|_| {
-                JsValue::from_str(
-                    "Layer dimensions exceed maximum supported span (4.29 m) for integer nanometer coordinates",
-                )
-            })
+            i32::try_from(coord_nm - origin).map_err(|_| Self::span_overflow_error())
         };
         let to_dim_i32 = |dim_nm: i64| -> Result<i32, JsValue> {
-            i32::try_from(dim_nm).map_err(|_| {
-                JsValue::from_str(
-                    "Feature dimension exceeds maximum supported size (2.14 m) for integer nanometer coordinates",
-                )
-            })
+            i32::try_from(dim_nm).map_err(|_| Self::dim_overflow_error())
         };
 
         match primitive {

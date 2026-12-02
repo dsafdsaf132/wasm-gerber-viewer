@@ -183,17 +183,30 @@ pub const NANOMETERS_PER_INCH: i64 = 25_400_000;
 #[allow(dead_code)]
 pub const NANOMETERS_PER_MIL: i64 = 25_400;
 
+const POW10_I64: [i64; 10] = [
+    1,
+    10,
+    100,
+    1_000,
+    10_000,
+    100_000,
+    1_000_000,
+    10_000_000,
+    100_000_000,
+    1_000_000_000,
+];
+
 pub fn parse_decimal_nanometers(
     token: &str,
     unit_multiplier_nm: i64,
     context: &str,
 ) -> Result<i64, String> {
-    let (sign, rest) = if let Some(stripped) = token.strip_prefix('-') {
-        (-1_i128, stripped)
+    let (is_neg, rest) = if let Some(stripped) = token.strip_prefix('-') {
+        (true, stripped)
     } else if let Some(stripped) = token.strip_prefix('+') {
-        (1_i128, stripped)
+        (false, stripped)
     } else {
-        (1_i128, token)
+        (false, token)
     };
 
     let (int_str, frac_str) = match rest.split_once('.') {
@@ -205,6 +218,31 @@ pub fn parse_decimal_nanometers(
         return Err(format!("Invalid {context} number `{token}`"));
     }
 
+    // Fast i64 path for typical CAD coordinates (avoids software i128 mul/div on wasm32).
+    if int_str.len() <= 9 && frac_str.len() <= 9 && unit_multiplier_nm.unsigned_abs() <= 25_400_000
+    {
+        let int_part = if int_str.is_empty() {
+            0_i64
+        } else {
+            super::simd_scan::parse_decimal_digits(int_str.as_bytes())
+                .map(|v| v as i64)
+                .ok_or_else(|| format!("Invalid {context} integer part `{token}`"))?
+        };
+        let base_nm = int_part * unit_multiplier_nm;
+        let frac_nm = if frac_str.is_empty() {
+            0_i64
+        } else {
+            let frac_part = super::simd_scan::parse_decimal_digits(frac_str.as_bytes())
+                .map(|v| v as i64)
+                .ok_or_else(|| format!("Invalid {context} fraction `{token}`"))?;
+            let divisor = POW10_I64[frac_str.len()];
+            (frac_part * unit_multiplier_nm + divisor / 2) / divisor
+        };
+        let total = base_nm + frac_nm;
+        return Ok(if is_neg { -total } else { total });
+    }
+
+    let sign = if is_neg { -1_i128 } else { 1_i128 };
     let int_part = if int_str.is_empty() {
         0_i128
     } else {

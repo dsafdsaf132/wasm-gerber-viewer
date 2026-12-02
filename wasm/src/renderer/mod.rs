@@ -1361,6 +1361,7 @@ impl Renderer {
                 .ok_or_else(|| JsValue::from_str("Failed to create fullscreen vertex array"))?,
         );
         let (programs, quad_buffer, fullscreen_vertex_array, _) = pending.commit();
+        Self::reset_default_vertex_attribs(&gl);
 
         Ok(Renderer {
             gl,
@@ -3488,35 +3489,13 @@ impl Renderer {
         let has_holes = hole_radius_nm.length() > 0;
 
         if !has_holes {
-            Self::use_constant_vertex_attrib_1f(
-                &self.gl,
-                &self.programs.triangle,
-                "hole_x_hi",
-                0.0,
-            )?;
-            Self::use_constant_vertex_attrib_1f(
-                &self.gl,
-                &self.programs.triangle,
-                "hole_x_lo",
-                0.0,
-            )?;
-            Self::use_constant_vertex_attrib_1f(
-                &self.gl,
-                &self.programs.triangle,
-                "hole_y_hi",
-                0.0,
-            )?;
-            Self::use_constant_vertex_attrib_1f(
-                &self.gl,
-                &self.programs.triangle,
-                "hole_y_lo",
-                0.0,
-            )?;
-            Self::use_constant_vertex_attrib_1f(
+            Self::bind_constant_zero_lo(&self.gl, &self.programs.triangle, "hole_hi", 2)?;
+            Self::bind_constant_zero_lo(&self.gl, &self.programs.triangle, "hole_lo", 2)?;
+            Self::bind_constant_zero_lo(
                 &self.gl,
                 &self.programs.triangle,
                 "hole_radius_instance",
-                0.0,
+                1,
             )?;
         } else {
             let hole_x_nm = Self::js_i32_array(&triangles, "holeX")?;
@@ -3528,30 +3507,18 @@ impl Renderer {
                 hole_radius_nm.length(),
                 vertex_count as u32,
             )?;
-            let (hx_buf, hx_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
+            let (hole_buf, hole_lo_buf) = Self::create_hi_lo_pair_buffers_from_js_arrays(
                 batch,
                 &self.gl,
                 &hole_x_nm,
-                &self.programs.triangle,
-                "hole_x_hi",
-                "hole_x_lo",
-                1,
-                0,
-            )?;
-            buffer_cache.triangle_hole_x_buffer = Some(hx_buf);
-            buffer_cache.triangle_hole_x_lo_buffer = hx_lo_buf;
-            let (hy_buf, hy_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
                 &hole_y_nm,
                 &self.programs.triangle,
-                "hole_y_hi",
-                "hole_y_lo",
-                1,
+                "hole_hi",
+                "hole_lo",
                 0,
             )?;
-            buffer_cache.triangle_hole_y_buffer = Some(hy_buf);
-            buffer_cache.triangle_hole_y_lo_buffer = hy_lo_buf;
+            buffer_cache.triangle_hole_buffer = Some(hole_buf);
+            buffer_cache.triangle_hole_lo_buffer = hole_lo_buf;
             buffer_cache.triangle_hole_radius_buffer =
                 Some(Self::create_dim_f32_buffer_from_js_array(
                     batch,
@@ -3617,30 +3584,18 @@ impl Renderer {
                 0,
             )?;
             template_cache.vertex_buffer = Some(vertex_buffer);
-            let (ix_buf, ix_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
+            let (inst_buf, inst_lo_buf) = Self::create_hi_lo_pair_buffers_from_js_arrays(
                 batch,
                 &self.gl,
                 &instance_x_nm,
-                &self.programs.triangle_template,
-                "instance_x_hi",
-                "instance_x_lo",
-                1,
-                1,
-            )?;
-            template_cache.instance_x_buffer = Some(ix_buf);
-            template_cache.instance_x_lo_buffer = ix_lo_buf;
-            let (iy_buf, iy_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
                 &instance_y_nm,
                 &self.programs.triangle_template,
-                "instance_y_hi",
-                "instance_y_lo",
-                1,
+                "instance_hi",
+                "instance_lo",
                 1,
             )?;
-            template_cache.instance_y_buffer = Some(iy_buf);
-            template_cache.instance_y_lo_buffer = iy_lo_buf;
+            template_cache.instance_buffer = Some(inst_buf);
+            template_cache.instance_lo_buffer = inst_lo_buf;
             self.gl.bind_vertex_array(None);
         }
 
@@ -3677,54 +3632,20 @@ impl Renderer {
         buffer_cache.line_vao = Some(vao);
         buffer_cache.line_instance_count = instance_count as i32;
         self.bind_quad_position(&self.programs.line)?;
-        let (sx_buf, sx_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
+        let (se_buf, se_lo_buf) = Self::create_hi_lo_quad_buffers_from_js_arrays(
             batch,
             &self.gl,
             &start_x_nm,
-            &self.programs.line,
-            "start_x_hi",
-            "start_x_lo",
-            1,
-            1,
-        )?;
-        buffer_cache.line_start_x_buffer = Some(sx_buf);
-        buffer_cache.line_start_x_lo_buffer = sx_lo_buf;
-        let (sy_buf, sy_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-            batch,
-            &self.gl,
             &start_y_nm,
-            &self.programs.line,
-            "start_y_hi",
-            "start_y_lo",
-            1,
-            1,
-        )?;
-        buffer_cache.line_start_y_buffer = Some(sy_buf);
-        buffer_cache.line_start_y_lo_buffer = sy_lo_buf;
-        let (ex_buf, ex_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-            batch,
-            &self.gl,
             &end_x_nm,
-            &self.programs.line,
-            "end_x_hi",
-            "end_x_lo",
-            1,
-            1,
-        )?;
-        buffer_cache.line_end_x_buffer = Some(ex_buf);
-        buffer_cache.line_end_x_lo_buffer = ex_lo_buf;
-        let (ey_buf, ey_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-            batch,
-            &self.gl,
             &end_y_nm,
             &self.programs.line,
-            "end_y_hi",
-            "end_y_lo",
-            1,
+            "start_end_hi",
+            "start_end_lo",
             1,
         )?;
-        buffer_cache.line_end_y_buffer = Some(ey_buf);
-        buffer_cache.line_end_y_lo_buffer = ey_lo_buf;
+        buffer_cache.line_start_end_buffer = Some(se_buf);
+        buffer_cache.line_start_end_lo_buffer = se_lo_buf;
         buffer_cache.line_width_buffer = Some(Self::create_dim_f32_buffer_from_js_array(
             batch,
             &self.gl,
@@ -3772,32 +3693,18 @@ impl Renderer {
         buffer_cache.circle_vao = Some(vao);
         buffer_cache.circle_instance_count = instance_count as i32;
         self.bind_quad_position(program)?;
-        let (center_x_buffer, center_x_lo_buffer) =
-            Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &x_nm,
-                program,
-                "center_x_hi",
-                "center_x_lo",
-                1,
-                1,
-            )?;
-        buffer_cache.circle_center_x_buffer = Some(center_x_buffer);
-        buffer_cache.circle_center_x_lo_buffer = center_x_lo_buffer;
-        let (center_y_buffer, center_y_lo_buffer) =
-            Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &y_nm,
-                program,
-                "center_y_hi",
-                "center_y_lo",
-                1,
-                1,
-            )?;
-        buffer_cache.circle_center_y_buffer = Some(center_y_buffer);
-        buffer_cache.circle_center_y_lo_buffer = center_y_lo_buffer;
+        let (center_buffer, center_lo_buffer) = Self::create_hi_lo_pair_buffers_from_js_arrays(
+            batch,
+            &self.gl,
+            &x_nm,
+            &y_nm,
+            program,
+            "center_hi",
+            "center_lo",
+            1,
+        )?;
+        buffer_cache.circle_center_buffer = Some(center_buffer);
+        buffer_cache.circle_center_lo_buffer = center_lo_buffer;
         let radius_buffer = Self::create_dim_f32_buffer_from_js_array(
             batch,
             &self.gl,
@@ -3819,30 +3726,11 @@ impl Renderer {
                 hole_radius_nm.length(),
                 instance_count as u32,
             )?;
-            let (hx_buf, hx_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &hole_x_nm,
-                program,
-                "hole_x_hi",
-                "hole_x_lo",
-                1,
-                1,
+            let (hole_buf, hole_lo_buf) = Self::create_hi_lo_pair_buffers_from_js_arrays(
+                batch, &self.gl, &hole_x_nm, &hole_y_nm, program, "hole_hi", "hole_lo", 1,
             )?;
-            buffer_cache.circle_hole_x_buffer = Some(hx_buf);
-            buffer_cache.circle_hole_x_lo_buffer = hx_lo_buf;
-            let (hy_buf, hy_lo_buf) = Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &hole_y_nm,
-                program,
-                "hole_y_hi",
-                "hole_y_lo",
-                1,
-                1,
-            )?;
-            buffer_cache.circle_hole_y_buffer = Some(hy_buf);
-            buffer_cache.circle_hole_y_lo_buffer = hy_lo_buf;
+            buffer_cache.circle_hole_buffer = Some(hole_buf);
+            buffer_cache.circle_hole_lo_buffer = hole_lo_buf;
             buffer_cache.circle_hole_radius_buffer =
                 Some(Self::create_dim_f32_buffer_from_js_array(
                     batch,
@@ -3902,32 +3790,18 @@ impl Renderer {
         buffer_cache.arc_vao = Some(vao);
         buffer_cache.arc_instance_count = instance_count as i32;
         self.bind_quad_position(&self.programs.arc)?;
-        let (center_x_buffer, center_x_lo_buffer) =
-            Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &x_nm,
-                &self.programs.arc,
-                "center_x_hi",
-                "center_x_lo",
-                1,
-                1,
-            )?;
-        buffer_cache.arc_center_x_buffer = Some(center_x_buffer);
-        buffer_cache.arc_center_x_lo_buffer = center_x_lo_buffer;
-        let (center_y_buffer, center_y_lo_buffer) =
-            Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &y_nm,
-                &self.programs.arc,
-                "center_y_hi",
-                "center_y_lo",
-                1,
-                1,
-            )?;
-        buffer_cache.arc_center_y_buffer = Some(center_y_buffer);
-        buffer_cache.arc_center_y_lo_buffer = center_y_lo_buffer;
+        let (center_buffer, center_lo_buffer) = Self::create_hi_lo_pair_buffers_from_js_arrays(
+            batch,
+            &self.gl,
+            &x_nm,
+            &y_nm,
+            &self.programs.arc,
+            "center_hi",
+            "center_lo",
+            1,
+        )?;
+        buffer_cache.arc_center_buffer = Some(center_buffer);
+        buffer_cache.arc_center_lo_buffer = center_lo_buffer;
         let radius_buffer = Self::create_dim_f32_buffer_from_js_array(
             batch,
             &self.gl,
@@ -4016,32 +3890,18 @@ impl Renderer {
         buffer_cache.thermal_vao = Some(vao);
         buffer_cache.thermal_instance_count = instance_count as i32;
         self.bind_quad_position(&self.programs.thermal)?;
-        let (center_x_buffer, center_x_lo_buffer) =
-            Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &x_nm,
-                &self.programs.thermal,
-                "center_x_hi",
-                "center_x_lo",
-                1,
-                1,
-            )?;
-        buffer_cache.thermal_center_x_buffer = Some(center_x_buffer);
-        buffer_cache.thermal_center_x_lo_buffer = center_x_lo_buffer;
-        let (center_y_buffer, center_y_lo_buffer) =
-            Self::create_hi_lo_attrib_buffers_from_js_array(
-                batch,
-                &self.gl,
-                &y_nm,
-                &self.programs.thermal,
-                "center_y_hi",
-                "center_y_lo",
-                1,
-                1,
-            )?;
-        buffer_cache.thermal_center_y_buffer = Some(center_y_buffer);
-        buffer_cache.thermal_center_y_lo_buffer = center_y_lo_buffer;
+        let (center_buffer, center_lo_buffer) = Self::create_hi_lo_pair_buffers_from_js_arrays(
+            batch,
+            &self.gl,
+            &x_nm,
+            &y_nm,
+            &self.programs.thermal,
+            "center_hi",
+            "center_lo",
+            1,
+        )?;
+        buffer_cache.thermal_center_buffer = Some(center_buffer);
+        buffer_cache.thermal_center_lo_buffer = center_lo_buffer;
         let outer_diameter_buffer = Self::create_dim_f32_buffer_from_js_array(
             batch,
             &self.gl,
@@ -4343,6 +4203,65 @@ impl Renderer {
         (hi, Some(lo))
     }
 
+    fn split_i32_pairs_hi_lo(x: &[i32], y: &[i32]) -> (Vec<f32>, Option<Vec<f32>>) {
+        let len = x.len().min(y.len());
+        let mut hi = Vec::with_capacity(len * 2);
+        let mut needs_lo = false;
+        for (&vx, &vy) in x.iter().zip(y.iter()) {
+            hi.push(vx as f32);
+            hi.push(vy as f32);
+            if vx.saturating_abs() > EXACT_F32_NM_LIMIT || vy.saturating_abs() > EXACT_F32_NM_LIMIT
+            {
+                needs_lo = true;
+            }
+        }
+        if !needs_lo {
+            return (hi, None);
+        }
+        let mut lo = Vec::with_capacity(len * 2);
+        for ((&vx, &vy), h) in x.iter().zip(y.iter()).zip(hi.chunks_exact(2)) {
+            lo.push((vx as i64 - h[0] as i64) as f32);
+            lo.push((vy as i64 - h[1] as i64) as f32);
+        }
+        (hi, Some(lo))
+    }
+
+    fn split_i32_quads_hi_lo(
+        sx: &[i32],
+        sy: &[i32],
+        ex: &[i32],
+        ey: &[i32],
+    ) -> (Vec<f32>, Option<Vec<f32>>) {
+        let len = sx.len().min(sy.len()).min(ex.len()).min(ey.len());
+        let mut hi = Vec::with_capacity(len * 4);
+        let mut needs_lo = false;
+        for i in 0..len {
+            let (vsx, vsy, vex, vey) = (sx[i], sy[i], ex[i], ey[i]);
+            hi.push(vsx as f32);
+            hi.push(vsy as f32);
+            hi.push(vex as f32);
+            hi.push(vey as f32);
+            if vsx.saturating_abs() > EXACT_F32_NM_LIMIT
+                || vsy.saturating_abs() > EXACT_F32_NM_LIMIT
+                || vex.saturating_abs() > EXACT_F32_NM_LIMIT
+                || vey.saturating_abs() > EXACT_F32_NM_LIMIT
+            {
+                needs_lo = true;
+            }
+        }
+        if !needs_lo {
+            return (hi, None);
+        }
+        let mut lo = Vec::with_capacity(len * 4);
+        for (i, h) in (0..len).zip(hi.chunks_exact(4)) {
+            lo.push((sx[i] as i64 - h[0] as i64) as f32);
+            lo.push((sy[i] as i64 - h[1] as i64) as f32);
+            lo.push((ex[i] as i64 - h[2] as i64) as f32);
+            lo.push((ey[i] as i64 - h[3] as i64) as f32);
+        }
+        (hi, Some(lo))
+    }
+
     fn i32_slice_to_f32(data: &[i32]) -> Vec<f32> {
         data.iter().map(|&v| v as f32).collect()
     }
@@ -4357,17 +4276,26 @@ impl Renderer {
         }
     }
 
+    fn reset_default_vertex_attribs(gl: &WebGl2RenderingContext) {
+        for loc in 0..16 {
+            gl.vertex_attrib4f(loc, 0.0, 0.0, 0.0, 0.0);
+        }
+    }
+
     fn bind_constant_zero_lo(
         gl: &WebGl2RenderingContext,
         program: &ShaderProgram,
         attr_name: &str,
         components: i32,
     ) -> Result<(), JsValue> {
-        if components == 2 {
-            Self::use_constant_vertex_attrib_2f(gl, program, attr_name, 0.0, 0.0)
-        } else {
-            Self::use_constant_vertex_attrib_1f(gl, program, attr_name, 0.0)
+        let loc = Self::shader_attribute(program, attr_name)?;
+        gl.disable_vertex_attrib_array(loc);
+        match components {
+            1 => gl.vertex_attrib1f(loc, 0.0),
+            2 => gl.vertex_attrib2f(loc, 0.0, 0.0),
+            _ => gl.vertex_attrib4f(loc, 0.0, 0.0, 0.0, 0.0),
         }
+        Ok(())
     }
 
     fn create_path_sector_buffers(
@@ -4418,20 +4346,8 @@ impl Renderer {
             }
             Some(buffer)
         } else {
-            Self::use_constant_vertex_attrib_2f(
-                &self.gl,
-                &self.programs.path_sector,
-                "position_lo",
-                0.0,
-                0.0,
-            )?;
-            Self::use_constant_vertex_attrib_2f(
-                &self.gl,
-                &self.programs.path_sector,
-                "center_lo",
-                0.0,
-                0.0,
-            )?;
+            Self::bind_constant_zero_lo(&self.gl, &self.programs.path_sector, "position_lo", 2)?;
+            Self::bind_constant_zero_lo(&self.gl, &self.programs.path_sector, "center_lo", 2)?;
             None
         };
         Ok((hi_buffer, lo_buffer))
@@ -4510,6 +4426,96 @@ impl Renderer {
         gl.vertex_attrib_pointer_with_i32(loc, components, FLOAT, false, 0, 0);
         gl.vertex_attrib_divisor(loc, divisor);
         Ok(buffer)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_hi_lo_pair_buffers_from_js_arrays(
+        batch: &mut BufferUploadBatch<'_>,
+        gl: &WebGl2RenderingContext,
+        x: &Int32Array,
+        y: &Int32Array,
+        program: &ShaderProgram,
+        hi_attr: &str,
+        lo_attr: &str,
+        divisor: u32,
+    ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
+        let rx = x.to_vec();
+        let ry = y.to_vec();
+        let (hi, lo) = Self::split_i32_pairs_hi_lo(&rx, &ry);
+        Self::upload_hi_lo_batch_buffers(
+            batch,
+            gl,
+            &hi,
+            lo.as_deref(),
+            program,
+            hi_attr,
+            lo_attr,
+            2,
+            divisor,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_hi_lo_quad_buffers_from_js_arrays(
+        batch: &mut BufferUploadBatch<'_>,
+        gl: &WebGl2RenderingContext,
+        sx: &Int32Array,
+        sy: &Int32Array,
+        ex: &Int32Array,
+        ey: &Int32Array,
+        program: &ShaderProgram,
+        hi_attr: &str,
+        lo_attr: &str,
+        divisor: u32,
+    ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
+        let (rsx, rsy, rex, rey) = (sx.to_vec(), sy.to_vec(), ex.to_vec(), ey.to_vec());
+        let (hi, lo) = Self::split_i32_quads_hi_lo(&rsx, &rsy, &rex, &rey);
+        Self::upload_hi_lo_batch_buffers(
+            batch,
+            gl,
+            &hi,
+            lo.as_deref(),
+            program,
+            hi_attr,
+            lo_attr,
+            4,
+            divisor,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn upload_hi_lo_batch_buffers(
+        batch: &mut BufferUploadBatch<'_>,
+        gl: &WebGl2RenderingContext,
+        hi: &[f32],
+        lo: Option<&[f32]>,
+        program: &ShaderProgram,
+        hi_attr: &str,
+        lo_attr: &str,
+        components: i32,
+        divisor: u32,
+    ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
+        let hi_buffer = Self::create_f32_attrib_buffer_from_batch_slice(
+            batch, gl, hi, program, hi_attr, components, divisor,
+        )?;
+        let lo_buffer = if let Some(lo_data) = lo {
+            match Self::create_f32_attrib_buffer_from_batch_slice(
+                batch, gl, lo_data, program, lo_attr, components, divisor,
+            ) {
+                Ok(buf) => Some(buf),
+                Err(error) => {
+                    gl.delete_buffer(Some(&hi_buffer));
+                    return Err(error);
+                }
+            }
+        } else {
+            if let Err(error) = Self::bind_constant_zero_lo(gl, program, lo_attr, components) {
+                gl.delete_buffer(Some(&hi_buffer));
+                return Err(error);
+            }
+            None
+        };
+        Ok((hi_buffer, lo_buffer))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -4640,16 +4646,11 @@ impl Renderer {
         inner_outline_pixels: f32,
         inner_outline_world: f32,
     ) {
-        // Only the anti-aliased edges read the view scale, so it is computed
-        // here once per draw instead of per vertex, and not at all when the
-        // pass is point-sampled.
-        if self.mask_pass_analytic_edges {
-            if let Some(loc) = program.uniforms.get("pixels_per_world") {
-                self.gl.uniform1f(
-                    Some(loc),
-                    weakest_pixels_per_world(transform, viewport_width, viewport_height),
-                );
-            }
+        if let Some(loc) = program.uniforms.get("pixels_per_world") {
+            self.gl.uniform1f(
+                Some(loc),
+                weakest_pixels_per_world(transform, viewport_width, viewport_height),
+            );
         }
         if let Some(loc) = program.uniforms.get("viewport_size") {
             self.gl.uniform2f(
@@ -5480,56 +5481,40 @@ impl Renderer {
         };
         del_buf(cache.triangle_vertex_buffer);
         del_buf(cache.triangle_vertex_lo_buffer);
-        del_buf(cache.triangle_hole_x_buffer);
-        del_buf(cache.triangle_hole_x_lo_buffer);
-        del_buf(cache.triangle_hole_y_buffer);
-        del_buf(cache.triangle_hole_y_lo_buffer);
+        del_buf(cache.triangle_hole_buffer);
+        del_buf(cache.triangle_hole_lo_buffer);
         del_buf(cache.triangle_hole_radius_buffer);
         for template_cache in cache.triangle_template_caches {
             if let Some(vao) = template_cache.vao {
                 gl.delete_vertex_array(Some(&vao));
             }
             del_buf(template_cache.vertex_buffer);
-            del_buf(template_cache.instance_x_buffer);
-            del_buf(template_cache.instance_x_lo_buffer);
-            del_buf(template_cache.instance_y_buffer);
-            del_buf(template_cache.instance_y_lo_buffer);
+            del_buf(template_cache.instance_buffer);
+            del_buf(template_cache.instance_lo_buffer);
         }
 
         if let Some(vao) = cache.line_vao {
             gl.delete_vertex_array(Some(&vao));
         }
-        del_buf(cache.line_start_x_buffer);
-        del_buf(cache.line_start_x_lo_buffer);
-        del_buf(cache.line_start_y_buffer);
-        del_buf(cache.line_start_y_lo_buffer);
-        del_buf(cache.line_end_x_buffer);
-        del_buf(cache.line_end_x_lo_buffer);
-        del_buf(cache.line_end_y_buffer);
-        del_buf(cache.line_end_y_lo_buffer);
+        del_buf(cache.line_start_end_buffer);
+        del_buf(cache.line_start_end_lo_buffer);
         del_buf(cache.line_width_buffer);
 
         if let Some(vao) = cache.circle_vao {
             gl.delete_vertex_array(Some(&vao));
         }
-        del_buf(cache.circle_center_x_buffer);
-        del_buf(cache.circle_center_x_lo_buffer);
-        del_buf(cache.circle_center_y_buffer);
-        del_buf(cache.circle_center_y_lo_buffer);
+        del_buf(cache.circle_center_buffer);
+        del_buf(cache.circle_center_lo_buffer);
         del_buf(cache.circle_radius_buffer);
-        del_buf(cache.circle_hole_x_buffer);
-        del_buf(cache.circle_hole_x_lo_buffer);
-        del_buf(cache.circle_hole_y_buffer);
-        del_buf(cache.circle_hole_y_lo_buffer);
+        del_buf(cache.circle_hole_buffer);
+        del_buf(cache.circle_hole_lo_buffer);
         del_buf(cache.circle_hole_radius_buffer);
 
         if let Some(vao) = cache.arc_vao {
             gl.delete_vertex_array(Some(&vao));
         }
-        del_buf(cache.arc_center_x_buffer);
-        del_buf(cache.arc_center_x_lo_buffer);
-        del_buf(cache.arc_center_y_buffer);
-        del_buf(cache.arc_center_y_lo_buffer);
+        del_buf(cache.arc_center_buffer);
+        del_buf(cache.arc_center_lo_buffer);
         del_buf(cache.arc_radius_buffer);
         del_buf(cache.arc_start_angle_buffer);
         del_buf(cache.arc_sweep_angle_buffer);
@@ -5538,10 +5523,8 @@ impl Renderer {
         if let Some(vao) = cache.thermal_vao {
             gl.delete_vertex_array(Some(&vao));
         }
-        del_buf(cache.thermal_center_x_buffer);
-        del_buf(cache.thermal_center_x_lo_buffer);
-        del_buf(cache.thermal_center_y_buffer);
-        del_buf(cache.thermal_center_y_lo_buffer);
+        del_buf(cache.thermal_center_buffer);
+        del_buf(cache.thermal_center_lo_buffer);
         del_buf(cache.thermal_outer_diameter_buffer);
         del_buf(cache.thermal_inner_diameter_buffer);
         del_buf(cache.thermal_gap_thickness_buffer);
@@ -6078,22 +6061,22 @@ impl Renderer {
         Ok(buffer)
     }
 
-    fn create_hi_lo_attrib_buffers_from_slice(
+    fn upload_hi_lo_slice_buffers(
         gl: &WebGl2RenderingContext,
-        data: &[i32],
+        hi: &[f32],
+        lo: Option<&[f32]>,
         program: &ShaderProgram,
         hi_attr: &str,
         lo_attr: &str,
         components: i32,
         divisor: u32,
     ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
-        let (hi, lo) = Self::split_i32_slice_hi_lo(data);
         let hi_buffer = Self::create_f32_attrib_buffer_from_slice_with_divisor(
-            gl, &hi, program, hi_attr, components, divisor,
+            gl, hi, program, hi_attr, components, divisor,
         )?;
         let lo_buffer = if let Some(lo_data) = lo {
             match Self::create_f32_attrib_buffer_from_slice_with_divisor(
-                gl, &lo_data, program, lo_attr, components, divisor,
+                gl, lo_data, program, lo_attr, components, divisor,
             ) {
                 Ok(buf) => Some(buf),
                 Err(error) => {
@@ -6111,6 +6094,75 @@ impl Renderer {
         Ok((hi_buffer, lo_buffer))
     }
 
+    fn create_hi_lo_pair_buffers_from_slice(
+        gl: &WebGl2RenderingContext,
+        x: &[i32],
+        y: &[i32],
+        program: &ShaderProgram,
+        hi_attr: &str,
+        lo_attr: &str,
+        divisor: u32,
+    ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
+        let (hi, lo) = Self::split_i32_pairs_hi_lo(x, y);
+        Self::upload_hi_lo_slice_buffers(
+            gl,
+            &hi,
+            lo.as_deref(),
+            program,
+            hi_attr,
+            lo_attr,
+            2,
+            divisor,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn create_hi_lo_quad_buffers_from_slice(
+        gl: &WebGl2RenderingContext,
+        sx: &[i32],
+        sy: &[i32],
+        ex: &[i32],
+        ey: &[i32],
+        program: &ShaderProgram,
+        hi_attr: &str,
+        lo_attr: &str,
+        divisor: u32,
+    ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
+        let (hi, lo) = Self::split_i32_quads_hi_lo(sx, sy, ex, ey);
+        Self::upload_hi_lo_slice_buffers(
+            gl,
+            &hi,
+            lo.as_deref(),
+            program,
+            hi_attr,
+            lo_attr,
+            4,
+            divisor,
+        )
+    }
+
+    fn create_hi_lo_attrib_buffers_from_slice(
+        gl: &WebGl2RenderingContext,
+        data: &[i32],
+        program: &ShaderProgram,
+        hi_attr: &str,
+        lo_attr: &str,
+        components: i32,
+        divisor: u32,
+    ) -> Result<(WebGlBuffer, Option<WebGlBuffer>), JsValue> {
+        let (hi, lo) = Self::split_i32_slice_hi_lo(data);
+        Self::upload_hi_lo_slice_buffers(
+            gl,
+            &hi,
+            lo.as_deref(),
+            program,
+            hi_attr,
+            lo_attr,
+            components,
+            divisor,
+        )
+    }
+
     fn create_dim_f32_buffer_from_slice(
         gl: &WebGl2RenderingContext,
         data: &[i32],
@@ -6123,31 +6175,6 @@ impl Renderer {
         Self::create_f32_attrib_buffer_from_slice_with_divisor(
             gl, &f32_data, program, attr_name, components, divisor,
         )
-    }
-
-    fn use_constant_vertex_attrib_1f(
-        gl: &WebGl2RenderingContext,
-        program: &ShaderProgram,
-        attr_name: &str,
-        x: f32,
-    ) -> Result<(), JsValue> {
-        let loc = Self::shader_attribute(program, attr_name)?;
-        gl.disable_vertex_attrib_array(loc);
-        gl.vertex_attrib1f(loc, x);
-        Ok(())
-    }
-
-    fn use_constant_vertex_attrib_2f(
-        gl: &WebGl2RenderingContext,
-        program: &ShaderProgram,
-        attr_name: &str,
-        x: f32,
-        y: f32,
-    ) -> Result<(), JsValue> {
-        let loc = Self::shader_attribute(program, attr_name)?;
-        gl.disable_vertex_attrib_array(loc);
-        gl.vertex_attrib2f(loc, x, y);
-        Ok(())
     }
 
     /// Create quad buffer for instanced rendering
@@ -6705,7 +6732,7 @@ impl Renderer {
                 .vertex_attrib_pointer_with_i32(position_lo, 2, FLOAT, false, 0, 0);
             self.gl.vertex_attrib_divisor(position_lo, 0);
         } else {
-            Self::use_constant_vertex_attrib_2f(&self.gl, program, "position_lo", 0.0, 0.0)?;
+            Self::bind_constant_zero_lo(&self.gl, program, "position_lo", 2)?;
         }
 
         self.gl.draw_arrays(TRIANGLES, 0, vertex_count);
@@ -6921,7 +6948,6 @@ impl Renderer {
                 eye_nm,
                 &solid_color,
                 buffer_cache.path_clear_vao.as_ref(),
-                buffer_cache.path_clear_vertex_lo_buffer.is_some(),
                 quad_start,
                 6,
                 0.0,
@@ -6945,7 +6971,6 @@ impl Renderer {
                     eye_nm,
                     &solid_color,
                     buffer_cache.path_wedge_vao.as_ref(),
-                    buffer_cache.path_wedge_vertex_lo_buffer.is_some(),
                     wedge_start,
                     wedge_end - wedge_start,
                     0.0,
@@ -6967,6 +6992,7 @@ impl Renderer {
                     buffer_cache,
                     sector_start,
                     sector_end - sector_start,
+                    0.0,
                 )?;
             }
 
@@ -6983,7 +7009,6 @@ impl Renderer {
                 eye_nm,
                 &solid_color,
                 buffer_cache.path_cover_vao.as_ref(),
-                buffer_cache.path_cover_vertex_lo_buffer.is_some(),
                 quad_start,
                 6,
                 0.0,
@@ -6997,7 +7022,6 @@ impl Renderer {
                 eye_nm,
                 &solid_color,
                 buffer_cache.path_clear_vao.as_ref(),
-                buffer_cache.path_clear_vertex_lo_buffer.is_some(),
                 quad_start,
                 6,
                 0.0,
@@ -7228,46 +7252,20 @@ impl Renderer {
                 pending_cache.cache.triangle_vertex_lo_buffer = vertex_lo_buffer;
 
                 if triangles.hole_radius_nm.is_empty() {
-                    Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_x_hi", 0.0)?;
-                    Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_x_lo", 0.0)?;
-                    Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_y_hi", 0.0)?;
-                    Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_y_lo", 0.0)?;
-                    Self::use_constant_vertex_attrib_1f(
-                        &self.gl,
-                        program,
-                        "hole_radius_instance",
-                        0.0,
-                    )?;
+                    Self::bind_constant_zero_lo(&self.gl, program, "hole_hi", 2)?;
+                    Self::bind_constant_zero_lo(&self.gl, program, "hole_lo", 2)?;
+                    Self::bind_constant_zero_lo(&self.gl, program, "hole_radius_instance", 1)?;
                 } else {
                     let (hx, hy, hr) = (
                         triangles.hole_x_nm.clone(),
                         triangles.hole_y_nm.clone(),
                         triangles.hole_radius_nm.clone(),
                     );
-                    let (hole_x_buffer, hole_x_lo_buffer) =
-                        Self::create_hi_lo_attrib_buffers_from_slice(
-                            &self.gl,
-                            &hx,
-                            program,
-                            "hole_x_hi",
-                            "hole_x_lo",
-                            1,
-                            0,
-                        )?;
-                    pending_cache.cache.triangle_hole_x_buffer = Some(hole_x_buffer);
-                    pending_cache.cache.triangle_hole_x_lo_buffer = hole_x_lo_buffer;
-                    let (hole_y_buffer, hole_y_lo_buffer) =
-                        Self::create_hi_lo_attrib_buffers_from_slice(
-                            &self.gl,
-                            &hy,
-                            program,
-                            "hole_y_hi",
-                            "hole_y_lo",
-                            1,
-                            0,
-                        )?;
-                    pending_cache.cache.triangle_hole_y_buffer = Some(hole_y_buffer);
-                    pending_cache.cache.triangle_hole_y_lo_buffer = hole_y_lo_buffer;
+                    let (hole_buffer, hole_lo_buffer) = Self::create_hi_lo_pair_buffers_from_slice(
+                        &self.gl, &hx, &hy, program, "hole_hi", "hole_lo", 0,
+                    )?;
+                    pending_cache.cache.triangle_hole_buffer = Some(hole_buffer);
+                    pending_cache.cache.triangle_hole_lo_buffer = hole_lo_buffer;
                     let hole_radius_buffer = Self::create_dim_f32_buffer_from_slice(
                         &self.gl,
                         &hr,
@@ -7290,12 +7288,8 @@ impl Renderer {
                 buffer_cache.triangle_vertex_buffer = built_cache.triangle_vertex_buffer.take();
                 buffer_cache.triangle_vertex_lo_buffer =
                     built_cache.triangle_vertex_lo_buffer.take();
-                buffer_cache.triangle_hole_x_buffer = built_cache.triangle_hole_x_buffer.take();
-                buffer_cache.triangle_hole_x_lo_buffer =
-                    built_cache.triangle_hole_x_lo_buffer.take();
-                buffer_cache.triangle_hole_y_buffer = built_cache.triangle_hole_y_buffer.take();
-                buffer_cache.triangle_hole_y_lo_buffer =
-                    built_cache.triangle_hole_y_lo_buffer.take();
+                buffer_cache.triangle_hole_buffer = built_cache.triangle_hole_buffer.take();
+                buffer_cache.triangle_hole_lo_buffer = built_cache.triangle_hole_lo_buffer.take();
                 buffer_cache.triangle_hole_radius_buffer =
                     built_cache.triangle_hole_radius_buffer.take();
                 layer.gerber_data[sublayer_idx]
@@ -7317,41 +7311,41 @@ impl Renderer {
         // Bind cached VAO for this sublayer
         self.gl
             .bind_vertex_array(buffer_cache.triangle_vao.as_ref());
-        if buffer_cache.triangle_vertex_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_2f(&self.gl, program, "position_lo", 0.0, 0.0)?;
-        }
-        if buffer_cache.triangle_hole_radius_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_x_hi", 0.0)?;
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_x_lo", 0.0)?;
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_y_hi", 0.0)?;
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_y_lo", 0.0)?;
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_radius_instance", 0.0)?;
-        } else {
-            if buffer_cache.triangle_hole_x_lo_buffer.is_none() {
-                Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_x_lo", 0.0)?;
-            }
-            if buffer_cache.triangle_hole_y_lo_buffer.is_none() {
-                Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_y_lo", 0.0)?;
-            }
-        }
 
-        // Set uniforms (only these change per frame)
-        if let Some(loc) = program.uniforms.get("transform") {
-            self.gl
-                .uniform_matrix3fv_with_f32_array(Some(loc), false, transform);
+        // Hole-free triangle sublayers only need position_hi/position_lo (locations 0/1),
+        // matching path_solid without varying interpolation or hole fragment checks.
+        if buffer_cache.triangle_hole_radius_buffer.is_none() {
+            let solid_program = &self.programs.path_solid;
+            self.gl.use_program(Some(&solid_program.program));
+            if let Some(loc) = solid_program.uniforms.get("bounds_padding") {
+                self.gl.uniform1f(Some(loc), 0.0);
+            }
+            if let Some(loc) = solid_program.uniforms.get("transform") {
+                self.gl
+                    .uniform_matrix3fv_with_f32_array(Some(loc), false, transform);
+            }
+            Self::set_eye_uniforms(&self.gl, solid_program, eye_nm);
+            if let Some(loc) = solid_program.uniforms.get("color") {
+                self.gl.uniform4fv_with_f32_array(Some(loc), color);
+            }
+        } else {
+            if let Some(loc) = program.uniforms.get("transform") {
+                self.gl
+                    .uniform_matrix3fv_with_f32_array(Some(loc), false, transform);
+            }
+            Self::set_eye_uniforms(&self.gl, program, eye_nm);
+            if let Some(loc) = program.uniforms.get("color") {
+                self.gl.uniform4fv_with_f32_array(Some(loc), color);
+            }
+            self.set_view_feature_uniforms(
+                program,
+                transform,
+                viewport_width,
+                viewport_height,
+                layer.inner_outline_pixels,
+                layer.inner_outline_world,
+            );
         }
-        Self::set_eye_uniforms(&self.gl, program, eye_nm);
-        if let Some(loc) = program.uniforms.get("color") {
-            self.gl.uniform4fv_with_f32_array(Some(loc), color);
-        }
-        self.set_view_feature_uniforms(
-            program,
-            transform,
-            viewport_width,
-            viewport_height,
-            layer.inner_outline_pixels,
-            layer.inner_outline_world,
-        );
 
         // Draw
         self.gl.draw_arrays(TRIANGLES, 0, vertex_count);
@@ -7377,6 +7371,14 @@ impl Renderer {
 
         let program = &self.programs.triangle_template;
         self.gl.use_program(Some(&program.program));
+        if let Some(loc) = program.uniforms.get("transform") {
+            self.gl
+                .uniform_matrix3fv_with_f32_array(Some(loc), false, transform);
+        }
+        Self::set_eye_uniforms(&self.gl, program, eye_nm);
+        if let Some(loc) = program.uniforms.get("color") {
+            self.gl.uniform4fv_with_f32_array(Some(loc), color);
+        }
 
         let template_count = self.get_layer(layer_id)?.gerber_data[sublayer_idx]
             .triangle_templates
@@ -7445,34 +7447,20 @@ impl Renderer {
                         .vertex_attrib_pointer_with_i32(position_loc, 2, FLOAT, false, 0, 0);
                     self.gl.vertex_attrib_divisor(position_loc, 0);
 
-                    let (instance_x_buffer, instance_x_lo_buffer) =
-                        Self::create_hi_lo_attrib_buffers_from_slice(
+                    let (instance_buffer, instance_lo_buffer) =
+                        Self::create_hi_lo_pair_buffers_from_slice(
                             &self.gl,
                             &ix,
-                            program,
-                            "instance_x_hi",
-                            "instance_x_lo",
-                            1,
-                            1,
-                        )?;
-                    pending_cache.cache.triangle_template_caches[0].instance_x_buffer =
-                        Some(instance_x_buffer);
-                    pending_cache.cache.triangle_template_caches[0].instance_x_lo_buffer =
-                        instance_x_lo_buffer;
-                    let (instance_y_buffer, instance_y_lo_buffer) =
-                        Self::create_hi_lo_attrib_buffers_from_slice(
-                            &self.gl,
                             &iy,
                             program,
-                            "instance_y_hi",
-                            "instance_y_lo",
-                            1,
+                            "instance_hi",
+                            "instance_lo",
                             1,
                         )?;
-                    pending_cache.cache.triangle_template_caches[0].instance_y_buffer =
-                        Some(instance_y_buffer);
-                    pending_cache.cache.triangle_template_caches[0].instance_y_lo_buffer =
-                        instance_y_lo_buffer;
+                    pending_cache.cache.triangle_template_caches[0].instance_buffer =
+                        Some(instance_buffer);
+                    pending_cache.cache.triangle_template_caches[0].instance_lo_buffer =
+                        instance_lo_buffer;
 
                     self.gl.bind_vertex_array(None);
                     let mut built_cache = pending_cache.commit();
@@ -7484,14 +7472,9 @@ impl Renderer {
                     template_cache.vertex_count = vertex_count;
                     template_cache.instance_count = instance_count;
                     template_cache.vertex_buffer = built_template_cache.vertex_buffer.take();
-                    template_cache.instance_x_buffer =
-                        built_template_cache.instance_x_buffer.take();
-                    template_cache.instance_x_lo_buffer =
-                        built_template_cache.instance_x_lo_buffer.take();
-                    template_cache.instance_y_buffer =
-                        built_template_cache.instance_y_buffer.take();
-                    template_cache.instance_y_lo_buffer =
-                        built_template_cache.instance_y_lo_buffer.take();
+                    template_cache.instance_buffer = built_template_cache.instance_buffer.take();
+                    template_cache.instance_lo_buffer =
+                        built_template_cache.instance_lo_buffer.take();
 
                     layer.gerber_data[sublayer_idx].triangle_templates[template_idx]
                         .release_cpu_geometry();
@@ -7512,20 +7495,6 @@ impl Renderer {
                 &layer.buffer_caches[sublayer_idx].triangle_template_caches[template_idx];
 
             self.gl.bind_vertex_array(template_cache.vao.as_ref());
-            if template_cache.instance_x_lo_buffer.is_none() {
-                Self::use_constant_vertex_attrib_1f(&self.gl, program, "instance_x_lo", 0.0)?;
-            }
-            if template_cache.instance_y_lo_buffer.is_none() {
-                Self::use_constant_vertex_attrib_1f(&self.gl, program, "instance_y_lo", 0.0)?;
-            }
-            if let Some(loc) = program.uniforms.get("transform") {
-                self.gl
-                    .uniform_matrix3fv_with_f32_array(Some(loc), false, transform);
-            }
-            Self::set_eye_uniforms(&self.gl, program, eye_nm);
-            if let Some(loc) = program.uniforms.get("color") {
-                self.gl.uniform4fv_with_f32_array(Some(loc), color);
-            }
 
             self.gl
                 .draw_arrays_instanced(TRIANGLES, 0, vertex_count, instance_count);
@@ -7581,40 +7550,20 @@ impl Renderer {
                     .vertex_attrib_pointer_with_i32(position_loc, 2, FLOAT, false, 0, 0);
                 self.gl.vertex_attrib_divisor(position_loc, 0);
 
-                let (start_x_buffer, start_x_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
+                let (start_end_buffer, start_end_lo_buffer) =
+                    Self::create_hi_lo_quad_buffers_from_slice(
                         &self.gl,
                         &sx,
-                        program,
-                        "start_x_hi",
-                        "start_x_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.line_start_x_buffer = Some(start_x_buffer);
-                pending_cache.cache.line_start_x_lo_buffer = start_x_lo_buffer;
-                let (start_y_buffer, start_y_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
                         &sy,
+                        &ex,
+                        &ey,
                         program,
-                        "start_y_hi",
-                        "start_y_lo",
-                        1,
+                        "start_end_hi",
+                        "start_end_lo",
                         1,
                     )?;
-                pending_cache.cache.line_start_y_buffer = Some(start_y_buffer);
-                pending_cache.cache.line_start_y_lo_buffer = start_y_lo_buffer;
-                let (end_x_buffer, end_x_lo_buffer) = Self::create_hi_lo_attrib_buffers_from_slice(
-                    &self.gl, &ex, program, "end_x_hi", "end_x_lo", 1, 1,
-                )?;
-                pending_cache.cache.line_end_x_buffer = Some(end_x_buffer);
-                pending_cache.cache.line_end_x_lo_buffer = end_x_lo_buffer;
-                let (end_y_buffer, end_y_lo_buffer) = Self::create_hi_lo_attrib_buffers_from_slice(
-                    &self.gl, &ey, program, "end_y_hi", "end_y_lo", 1, 1,
-                )?;
-                pending_cache.cache.line_end_y_buffer = Some(end_y_buffer);
-                pending_cache.cache.line_end_y_lo_buffer = end_y_lo_buffer;
+                pending_cache.cache.line_start_end_buffer = Some(start_end_buffer);
+                pending_cache.cache.line_start_end_lo_buffer = start_end_lo_buffer;
                 let width_buffer = Self::create_dim_f32_buffer_from_slice(
                     &self.gl,
                     &w,
@@ -7631,14 +7580,8 @@ impl Renderer {
                 let buffer_cache = &mut layer.buffer_caches[sublayer_idx];
                 buffer_cache.line_vao = built_cache.line_vao.take();
                 buffer_cache.line_instance_count = instance_count;
-                buffer_cache.line_start_x_buffer = built_cache.line_start_x_buffer.take();
-                buffer_cache.line_start_x_lo_buffer = built_cache.line_start_x_lo_buffer.take();
-                buffer_cache.line_start_y_buffer = built_cache.line_start_y_buffer.take();
-                buffer_cache.line_start_y_lo_buffer = built_cache.line_start_y_lo_buffer.take();
-                buffer_cache.line_end_x_buffer = built_cache.line_end_x_buffer.take();
-                buffer_cache.line_end_x_lo_buffer = built_cache.line_end_x_lo_buffer.take();
-                buffer_cache.line_end_y_buffer = built_cache.line_end_y_buffer.take();
-                buffer_cache.line_end_y_lo_buffer = built_cache.line_end_y_lo_buffer.take();
+                buffer_cache.line_start_end_buffer = built_cache.line_start_end_buffer.take();
+                buffer_cache.line_start_end_lo_buffer = built_cache.line_start_end_lo_buffer.take();
                 buffer_cache.line_width_buffer = built_cache.line_width_buffer.take();
                 layer.gerber_data[sublayer_idx].lines.release_cpu_geometry();
                 layer.cpu_geometry_released = true;
@@ -7653,18 +7596,6 @@ impl Renderer {
         let layer = self.get_layer(layer_id)?;
         let buffer_cache = &layer.buffer_caches[sublayer_idx];
         self.gl.bind_vertex_array(buffer_cache.line_vao.as_ref());
-        if buffer_cache.line_start_x_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "start_x_lo", 0.0)?;
-        }
-        if buffer_cache.line_start_y_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "start_y_lo", 0.0)?;
-        }
-        if buffer_cache.line_end_x_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "end_x_lo", 0.0)?;
-        }
-        if buffer_cache.line_end_y_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "end_y_lo", 0.0)?;
-        }
 
         if let Some(loc) = program.uniforms.get("transform") {
             self.gl
@@ -7754,30 +7685,17 @@ impl Renderer {
                     .vertex_attrib_pointer_with_i32(position_loc, 2, FLOAT, false, 0, 0);
                 self.gl.vertex_attrib_divisor(position_loc, 0);
 
-                let (center_x_buffer, center_x_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
-                        &cx,
-                        program,
-                        "center_x_hi",
-                        "center_x_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.circle_center_x_buffer = Some(center_x_buffer);
-                pending_cache.cache.circle_center_x_lo_buffer = center_x_lo_buffer;
-                let (center_y_buffer, center_y_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
-                        &cy,
-                        program,
-                        "center_y_hi",
-                        "center_y_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.circle_center_y_buffer = Some(center_y_buffer);
-                pending_cache.cache.circle_center_y_lo_buffer = center_y_lo_buffer;
+                let (center_buffer, center_lo_buffer) = Self::create_hi_lo_pair_buffers_from_slice(
+                    &self.gl,
+                    &cx,
+                    &cy,
+                    program,
+                    "center_hi",
+                    "center_lo",
+                    1,
+                )?;
+                pending_cache.cache.circle_center_buffer = Some(center_buffer);
+                pending_cache.cache.circle_center_lo_buffer = center_lo_buffer;
                 let radius_buffer = Self::create_dim_f32_buffer_from_slice(
                     &self.gl,
                     &rad,
@@ -7788,30 +7706,11 @@ impl Renderer {
                 )?;
                 pending_cache.cache.circle_radius_buffer = Some(radius_buffer);
                 if has_holes {
-                    let (hole_x_buffer, hole_x_lo_buffer) =
-                        Self::create_hi_lo_attrib_buffers_from_slice(
-                            &self.gl,
-                            &hx,
-                            program,
-                            "hole_x_hi",
-                            "hole_x_lo",
-                            1,
-                            1,
-                        )?;
-                    pending_cache.cache.circle_hole_x_buffer = Some(hole_x_buffer);
-                    pending_cache.cache.circle_hole_x_lo_buffer = hole_x_lo_buffer;
-                    let (hole_y_buffer, hole_y_lo_buffer) =
-                        Self::create_hi_lo_attrib_buffers_from_slice(
-                            &self.gl,
-                            &hy,
-                            program,
-                            "hole_y_hi",
-                            "hole_y_lo",
-                            1,
-                            1,
-                        )?;
-                    pending_cache.cache.circle_hole_y_buffer = Some(hole_y_buffer);
-                    pending_cache.cache.circle_hole_y_lo_buffer = hole_y_lo_buffer;
+                    let (hole_buffer, hole_lo_buffer) = Self::create_hi_lo_pair_buffers_from_slice(
+                        &self.gl, &hx, &hy, program, "hole_hi", "hole_lo", 1,
+                    )?;
+                    pending_cache.cache.circle_hole_buffer = Some(hole_buffer);
+                    pending_cache.cache.circle_hole_lo_buffer = hole_lo_buffer;
                     let hole_radius_buffer = Self::create_dim_f32_buffer_from_slice(
                         &self.gl,
                         &hr,
@@ -7831,17 +7730,11 @@ impl Renderer {
                 let buffer_cache = &mut layer.buffer_caches[sublayer_idx];
                 buffer_cache.circle_vao = built_cache.circle_vao.take();
                 buffer_cache.circle_instance_count = instance_count;
-                buffer_cache.circle_center_x_buffer = built_cache.circle_center_x_buffer.take();
-                buffer_cache.circle_center_x_lo_buffer =
-                    built_cache.circle_center_x_lo_buffer.take();
-                buffer_cache.circle_center_y_buffer = built_cache.circle_center_y_buffer.take();
-                buffer_cache.circle_center_y_lo_buffer =
-                    built_cache.circle_center_y_lo_buffer.take();
+                buffer_cache.circle_center_buffer = built_cache.circle_center_buffer.take();
+                buffer_cache.circle_center_lo_buffer = built_cache.circle_center_lo_buffer.take();
                 buffer_cache.circle_radius_buffer = built_cache.circle_radius_buffer.take();
-                buffer_cache.circle_hole_x_buffer = built_cache.circle_hole_x_buffer.take();
-                buffer_cache.circle_hole_x_lo_buffer = built_cache.circle_hole_x_lo_buffer.take();
-                buffer_cache.circle_hole_y_buffer = built_cache.circle_hole_y_buffer.take();
-                buffer_cache.circle_hole_y_lo_buffer = built_cache.circle_hole_y_lo_buffer.take();
+                buffer_cache.circle_hole_buffer = built_cache.circle_hole_buffer.take();
+                buffer_cache.circle_hole_lo_buffer = built_cache.circle_hole_lo_buffer.take();
                 buffer_cache.circle_hole_radius_buffer =
                     built_cache.circle_hole_radius_buffer.take();
                 layer.gerber_data[sublayer_idx]
@@ -7869,20 +7762,6 @@ impl Renderer {
 
         // Bind cached VAO for this sublayer
         self.gl.bind_vertex_array(buffer_cache.circle_vao.as_ref());
-        if buffer_cache.circle_center_x_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "center_x_lo", 0.0)?;
-        }
-        if buffer_cache.circle_center_y_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "center_y_lo", 0.0)?;
-        }
-        if has_holes {
-            if buffer_cache.circle_hole_x_lo_buffer.is_none() {
-                Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_x_lo", 0.0)?;
-            }
-            if buffer_cache.circle_hole_y_lo_buffer.is_none() {
-                Self::use_constant_vertex_attrib_1f(&self.gl, program, "hole_y_lo", 0.0)?;
-            }
-        }
 
         // Set uniforms (only these change per frame)
         if let Some(loc) = program.uniforms.get("transform") {
@@ -7963,30 +7842,17 @@ impl Renderer {
                     .vertex_attrib_pointer_with_i32(position_loc, 2, FLOAT, false, 0, 0);
                 self.gl.vertex_attrib_divisor(position_loc, 0);
 
-                let (center_x_buffer, center_x_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
-                        &cx,
-                        program,
-                        "center_x_hi",
-                        "center_x_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.arc_center_x_buffer = Some(center_x_buffer);
-                pending_cache.cache.arc_center_x_lo_buffer = center_x_lo_buffer;
-                let (center_y_buffer, center_y_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
-                        &cy,
-                        program,
-                        "center_y_hi",
-                        "center_y_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.arc_center_y_buffer = Some(center_y_buffer);
-                pending_cache.cache.arc_center_y_lo_buffer = center_y_lo_buffer;
+                let (center_buffer, center_lo_buffer) = Self::create_hi_lo_pair_buffers_from_slice(
+                    &self.gl,
+                    &cx,
+                    &cy,
+                    program,
+                    "center_hi",
+                    "center_lo",
+                    1,
+                )?;
+                pending_cache.cache.arc_center_buffer = Some(center_buffer);
+                pending_cache.cache.arc_center_lo_buffer = center_lo_buffer;
                 let radius_buffer = Self::create_dim_f32_buffer_from_slice(
                     &self.gl,
                     &rad,
@@ -8020,10 +7886,8 @@ impl Renderer {
                 let buffer_cache = &mut layer.buffer_caches[sublayer_idx];
                 buffer_cache.arc_vao = built_cache.arc_vao.take();
                 buffer_cache.arc_instance_count = instance_count;
-                buffer_cache.arc_center_x_buffer = built_cache.arc_center_x_buffer.take();
-                buffer_cache.arc_center_x_lo_buffer = built_cache.arc_center_x_lo_buffer.take();
-                buffer_cache.arc_center_y_buffer = built_cache.arc_center_y_buffer.take();
-                buffer_cache.arc_center_y_lo_buffer = built_cache.arc_center_y_lo_buffer.take();
+                buffer_cache.arc_center_buffer = built_cache.arc_center_buffer.take();
+                buffer_cache.arc_center_lo_buffer = built_cache.arc_center_lo_buffer.take();
                 buffer_cache.arc_radius_buffer = built_cache.arc_radius_buffer.take();
                 buffer_cache.arc_start_angle_buffer = built_cache.arc_start_angle_buffer.take();
                 buffer_cache.arc_sweep_angle_buffer = built_cache.arc_sweep_angle_buffer.take();
@@ -8044,12 +7908,6 @@ impl Renderer {
 
         // Bind cached VAO for this sublayer
         self.gl.bind_vertex_array(buffer_cache.arc_vao.as_ref());
-        if buffer_cache.arc_center_x_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "center_x_lo", 0.0)?;
-        }
-        if buffer_cache.arc_center_y_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "center_y_lo", 0.0)?;
-        }
 
         // Set uniforms (only these change per frame)
         if let Some(loc) = program.uniforms.get("transform") {
@@ -8128,30 +7986,17 @@ impl Renderer {
                     .vertex_attrib_pointer_with_i32(position_loc, 2, FLOAT, false, 0, 0);
                 self.gl.vertex_attrib_divisor(position_loc, 0);
 
-                let (center_x_buffer, center_x_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
-                        &cx,
-                        program,
-                        "center_x_hi",
-                        "center_x_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.thermal_center_x_buffer = Some(center_x_buffer);
-                pending_cache.cache.thermal_center_x_lo_buffer = center_x_lo_buffer;
-                let (center_y_buffer, center_y_lo_buffer) =
-                    Self::create_hi_lo_attrib_buffers_from_slice(
-                        &self.gl,
-                        &cy,
-                        program,
-                        "center_y_hi",
-                        "center_y_lo",
-                        1,
-                        1,
-                    )?;
-                pending_cache.cache.thermal_center_y_buffer = Some(center_y_buffer);
-                pending_cache.cache.thermal_center_y_lo_buffer = center_y_lo_buffer;
+                let (center_buffer, center_lo_buffer) = Self::create_hi_lo_pair_buffers_from_slice(
+                    &self.gl,
+                    &cx,
+                    &cy,
+                    program,
+                    "center_hi",
+                    "center_lo",
+                    1,
+                )?;
+                pending_cache.cache.thermal_center_buffer = Some(center_buffer);
+                pending_cache.cache.thermal_center_lo_buffer = center_lo_buffer;
                 let outer_diameter_buffer = Self::create_dim_f32_buffer_from_slice(
                     &self.gl,
                     &od,
@@ -8191,12 +8036,8 @@ impl Renderer {
                 let buffer_cache = &mut layer.buffer_caches[sublayer_idx];
                 buffer_cache.thermal_vao = built_cache.thermal_vao.take();
                 buffer_cache.thermal_instance_count = instance_count;
-                buffer_cache.thermal_center_x_buffer = built_cache.thermal_center_x_buffer.take();
-                buffer_cache.thermal_center_x_lo_buffer =
-                    built_cache.thermal_center_x_lo_buffer.take();
-                buffer_cache.thermal_center_y_buffer = built_cache.thermal_center_y_buffer.take();
-                buffer_cache.thermal_center_y_lo_buffer =
-                    built_cache.thermal_center_y_lo_buffer.take();
+                buffer_cache.thermal_center_buffer = built_cache.thermal_center_buffer.take();
+                buffer_cache.thermal_center_lo_buffer = built_cache.thermal_center_lo_buffer.take();
                 buffer_cache.thermal_outer_diameter_buffer =
                     built_cache.thermal_outer_diameter_buffer.take();
                 buffer_cache.thermal_inner_diameter_buffer =
@@ -8222,12 +8063,6 @@ impl Renderer {
 
         // Bind cached VAO for this sublayer
         self.gl.bind_vertex_array(buffer_cache.thermal_vao.as_ref());
-        if buffer_cache.thermal_center_x_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "center_x_lo", 0.0)?;
-        }
-        if buffer_cache.thermal_center_y_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_1f(&self.gl, program, "center_y_lo", 0.0)?;
-        }
 
         // Set uniforms (only transform, u_eye_hi/u_eye_lo, and color)
         if let Some(loc) = program.uniforms.get("transform") {
@@ -8249,6 +8084,7 @@ impl Renderer {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn draw_path_regions(
         &mut self,
         transform: &[f32; 9],
@@ -8256,6 +8092,8 @@ impl Renderer {
         color: &[f32; 4],
         layer_id: usize,
         sublayer_idx: usize,
+        viewport_width: u32,
+        viewport_height: u32,
     ) -> Result<(), JsValue> {
         let region_count = {
             let layer = self.layers[layer_id]
@@ -8295,9 +8133,13 @@ impl Renderer {
         let path_regions = &layer.gerber_data[sublayer_idx].path_regions;
         let buffer_cache = &layer.buffer_caches[sublayer_idx];
 
+        let pixels_per_world = if self.mask_pass_analytic_edges {
+            weakest_pixels_per_world(transform, viewport_width, viewport_height)
+        } else {
+            0.0
+        };
         let bounds_padding = if self.mask_pass_analytic_edges {
-            let (width, height) = self.get_canvas_size()?;
-            0.5 / weakest_pixels_per_world(transform, width, height)
+            0.5 / pixels_per_world
         } else {
             0.0
         };
@@ -8326,7 +8168,6 @@ impl Renderer {
                         eye_nm,
                         color,
                         buffer_cache.path_wedge_vao.as_ref(),
-                        buffer_cache.path_wedge_vertex_lo_buffer.is_some(),
                         wedge_start,
                         wedge_end - wedge_start,
                         0.0,
@@ -8348,6 +8189,7 @@ impl Renderer {
                         buffer_cache,
                         sector_start,
                         sector_end - sector_start,
+                        pixels_per_world,
                     )?;
                 }
 
@@ -8355,13 +8197,13 @@ impl Renderer {
                 self.gl.stencil_func(NOTEQUAL, 0, 0xff);
                 self.gl.stencil_op(KEEP, KEEP, KEEP);
 
+                let quad_start = Self::checked_path_region_quad_start(region_idx)?;
                 self.draw_path_solid_range(
                     transform,
                     eye_nm,
                     color,
                     buffer_cache.path_clear_vao.as_ref(),
-                    buffer_cache.path_clear_vertex_lo_buffer.is_some(),
-                    Self::checked_path_region_quad_start(region_idx)?,
+                    quad_start,
                     6,
                     bounds_padding,
                 )?;
@@ -8369,16 +8211,9 @@ impl Renderer {
                 self.gl.color_mask(false, false, false, false);
                 self.gl.stencil_func(ALWAYS, 0, 0xff);
                 self.gl.stencil_op(ZERO, ZERO, ZERO);
-                self.draw_path_solid_range(
-                    transform,
-                    eye_nm,
-                    color,
-                    buffer_cache.path_clear_vao.as_ref(),
-                    buffer_cache.path_clear_vertex_lo_buffer.is_some(),
-                    Self::checked_path_region_quad_start(region_idx)?,
-                    6,
-                    bounds_padding,
-                )?;
+                if buffer_cache.path_clear_vao.is_some() {
+                    self.gl.draw_arrays(TRIANGLES, quad_start, 6);
+                }
             }
 
             Ok(())
@@ -8551,10 +8386,8 @@ impl Renderer {
             }
             Some(buffer)
         } else {
-            if let Err(error) =
-                Self::use_constant_vertex_attrib_2f(gl, program, "position_lo", 0.0, 0.0).and_then(
-                    |()| Self::use_constant_vertex_attrib_2f(gl, program, "center_lo", 0.0, 0.0),
-                )
+            if let Err(error) = Self::bind_constant_zero_lo(gl, program, "position_lo", 2)
+                .and_then(|()| Self::bind_constant_zero_lo(gl, program, "center_lo", 2))
             {
                 gl.bind_buffer(ARRAY_BUFFER, None);
                 gl.delete_buffer(Some(&hi_buffer));
@@ -8588,7 +8421,6 @@ impl Renderer {
         eye_nm: [i32; 2],
         color: &[f32; 4],
         vao: Option<&web_sys::WebGlVertexArrayObject>,
-        has_lo: bool,
         start: i32,
         count: i32,
         bounds_padding: f32,
@@ -8602,9 +8434,6 @@ impl Renderer {
         let program = &self.programs.path_solid;
         self.gl.use_program(Some(&program.program));
         self.gl.bind_vertex_array(Some(vao));
-        if !has_lo {
-            Self::use_constant_vertex_attrib_2f(&self.gl, program, "position_lo", 0.0, 0.0)?;
-        }
         if let Some(loc) = program.uniforms.get("bounds_padding") {
             self.gl.uniform1f(Some(loc), bounds_padding);
         }
@@ -8627,6 +8456,7 @@ impl Renderer {
         buffer_cache: &BufferCache,
         start: i32,
         count: i32,
+        pixels_per_world: f32,
     ) -> Result<(), JsValue> {
         if count <= 0 {
             return Ok(());
@@ -8637,10 +8467,6 @@ impl Renderer {
         let program = &self.programs.path_sector;
         self.gl.use_program(Some(&program.program));
         self.gl.bind_vertex_array(Some(vao));
-        if buffer_cache.path_sector_vertex_lo_buffer.is_none() {
-            Self::use_constant_vertex_attrib_2f(&self.gl, program, "position_lo", 0.0, 0.0)?;
-            Self::use_constant_vertex_attrib_2f(&self.gl, program, "center_lo", 0.0, 0.0)?;
-        }
         // Selection/highlight masks stay point-sampled. Only the layer-mask
         // MSAA pass has alpha-to-coverage enabled for stencil writes.
         if let Some(loc) = program.uniforms.get("anti_aliasing") {
@@ -8654,12 +8480,8 @@ impl Renderer {
             );
         }
         if self.mask_pass_analytic_edges {
-            let (width, height) = self.get_canvas_size()?;
             if let Some(loc) = program.uniforms.get("pixels_per_world") {
-                self.gl.uniform1f(
-                    Some(loc),
-                    weakest_pixels_per_world(transform, width, height),
-                );
+                self.gl.uniform1f(Some(loc), pixels_per_world);
             }
         }
         if let Some(loc) = program.uniforms.get("transform") {
@@ -8806,7 +8628,15 @@ impl Renderer {
                     layer_id,
                     sublayer_idx,
                 )?;
-                self.draw_path_regions(&transform_rte, eye_nm, mask_color, layer_id, sublayer_idx)?;
+                self.draw_path_regions(
+                    &transform_rte,
+                    eye_nm,
+                    mask_color,
+                    layer_id,
+                    sublayer_idx,
+                    viewport_width,
+                    viewport_height,
+                )?;
             }
             Ok(())
         })();
@@ -11559,6 +11389,7 @@ impl Renderer {
             }
         }
         let (programs, quad_buffer, fullscreen_vertex_array, new_fbos) = pending.commit();
+        Self::reset_default_vertex_attribs(&gl);
 
         let old_gl = self.gl.clone();
         // Release the multisample target on the context that owns it (a
