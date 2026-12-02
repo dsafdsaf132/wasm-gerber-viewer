@@ -16,7 +16,9 @@ mod util;
 use crate::drill::{
     parse_drill_with_offset, parse_drill_with_offset_and_interactions, DrillParseResult,
 };
-use crate::geometry::{gerber_data_layers_from_js, gerber_data_layers_to_js, Boundary, GerberData};
+use crate::geometry::{
+    gerber_data_layers_from_js, gerber_data_layers_into_js, Boundary, GerberData,
+};
 use crate::interaction::InteractionLayer;
 use crate::parser::{
     parse_gerber_payload_with_progress, GerberParser, ParseProgress, ParseStage, ParsedGerberLayer,
@@ -173,7 +175,8 @@ pub fn parse_gerber_layer(
     offset_y: f64,
 ) -> Result<JsValue, JsValue> {
     let gerber_data_layers = parse_layer_data(&content, offset_x, offset_y, true, 1, false)?;
-    gerber_data_layers_to_js(&gerber_data_layers)
+    drop(content);
+    gerber_data_layers_into_js(gerber_data_layers)
 }
 
 #[wasm_bindgen]
@@ -192,7 +195,8 @@ pub fn parse_gerber_layer_with_options(
         arc_tessellation_quality,
         false,
     )?;
-    gerber_data_layers_to_js(&gerber_data_layers)
+    drop(content);
+    gerber_data_layers_into_js(gerber_data_layers)
 }
 
 #[wasm_bindgen]
@@ -212,6 +216,7 @@ pub fn parse_gerber_layer_payload_with_options(
         true,
         None,
     )?;
+    drop(content);
     parsed_layer_payload_to_js(payload)
 }
 
@@ -252,24 +257,23 @@ pub fn parse_gerber_layer_payload_with_progress(
             parse_report(stage.as_str(), done, total)
         })),
     )?;
+    drop(content);
     report("packing", 0, 1);
     parsed_layer_payload_to_js(payload)
 }
 
 fn parsed_layer_payload_to_js(payload: ParsedGerberLayer) -> Result<JsValue, JsValue> {
     let object = Object::new();
-    Reflect::set(
-        &object,
-        &JsValue::from_str("renderPayload"),
-        &gerber_data_layers_to_js(&payload.render_layers)?,
-    )?;
+    let render_js = gerber_data_layers_into_js(payload.render_layers)?;
+    Reflect::set(&object, &JsValue::from_str("renderPayload"), &render_js)?;
+    let interaction_js = match payload.interaction_layer {
+        Some(layer) => layer.to_compact_js()?,
+        None => JsValue::NULL,
+    };
     Reflect::set(
         &object,
         &JsValue::from_str("interactionPayload"),
-        &match payload.interaction_layer {
-            Some(layer) => layer.to_compact_js()?,
-            None => JsValue::NULL,
-        },
+        &interaction_js,
     )?;
     Ok(object.into())
 }
@@ -279,12 +283,12 @@ fn drill_parse_result_to_js(drill: DrillParseResult) -> Result<JsValue, JsValue>
     Reflect::set(
         &object,
         &JsValue::from_str("outlineLayer"),
-        &gerber_data_layers_to_js(&[drill.outline_layer])?,
+        &gerber_data_layers_into_js(vec![drill.outline_layer])?,
     )?;
     Reflect::set(
         &object,
         &JsValue::from_str("fillLayer"),
-        &gerber_data_layers_to_js(&[drill.fill_layer])?,
+        &gerber_data_layers_into_js(vec![drill.fill_layer])?,
     )?;
     Reflect::set(
         &object,

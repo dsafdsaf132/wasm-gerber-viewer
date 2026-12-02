@@ -191,14 +191,28 @@ fn build_triangle_template(primitives: &[Primitive]) -> Option<Rc<Vec<f32>>> {
     for primitive in primitives {
         match primitive {
             Primitive::Triangle {
-                vertices: triangle,
+                vertices_nm,
                 exposure,
-                hole_radius,
+                hole_nm,
                 ..
-            } if *exposure >= 0.5
-                && *hole_radius == 0.0
-                && triangle_vertices_are_renderable(triangle) =>
-            {
+            } if *exposure >= 0.5 && hole_nm.is_none() => {
+                let triangle = [
+                    [
+                        crate::parser::geometry::nm_to_f32(vertices_nm[0][0]),
+                        crate::parser::geometry::nm_to_f32(vertices_nm[0][1]),
+                    ],
+                    [
+                        crate::parser::geometry::nm_to_f32(vertices_nm[1][0]),
+                        crate::parser::geometry::nm_to_f32(vertices_nm[1][1]),
+                    ],
+                    [
+                        crate::parser::geometry::nm_to_f32(vertices_nm[2][0]),
+                        crate::parser::geometry::nm_to_f32(vertices_nm[2][1]),
+                    ],
+                ];
+                if !triangle_vertices_are_renderable(&triangle) {
+                    return None;
+                }
                 for vertex in triangle {
                     vertices.push(vertex[0]);
                     vertices.push(vertex[1]);
@@ -219,63 +233,89 @@ fn primitive_bounds(primitives: &[Primitive]) -> Option<(f32, f32, f32, f32)> {
 
     for primitive in primitives {
         match primitive {
-            Primitive::Triangle { vertices, .. } => {
-                for vertex in vertices {
-                    min_x = min_x.min(vertex[0]);
-                    max_x = max_x.max(vertex[0]);
-                    min_y = min_y.min(vertex[1]);
-                    max_y = max_y.max(vertex[1]);
+            Primitive::Triangle { vertices_nm, .. } => {
+                for vertex in vertices_nm {
+                    let vx = crate::parser::geometry::nm_to_f32(vertex[0]);
+                    let vy = crate::parser::geometry::nm_to_f32(vertex[1]);
+                    min_x = min_x.min(vx);
+                    max_x = max_x.max(vx);
+                    min_y = min_y.min(vy);
+                    max_y = max_y.max(vy);
                 }
             }
-            Primitive::Circle { x, y, radius, .. } => {
-                min_x = min_x.min(*x - *radius);
-                max_x = max_x.max(*x + *radius);
-                min_y = min_y.min(*y - *radius);
-                max_y = max_y.max(*y + *radius);
+            Primitive::Circle {
+                x_nm,
+                y_nm,
+                radius_nm,
+                ..
+            } => {
+                let x = crate::parser::geometry::nm_to_f32(*x_nm);
+                let y = crate::parser::geometry::nm_to_f32(*y_nm);
+                let radius = crate::parser::geometry::nm_to_f32(*radius_nm);
+                min_x = min_x.min(x - radius);
+                max_x = max_x.max(x + radius);
+                min_y = min_y.min(y - radius);
+                max_y = max_y.max(y + radius);
             }
             Primitive::Arc {
-                x,
-                y,
-                radius,
-                thickness,
+                x_nm,
+                y_nm,
+                radius_nm,
+                thickness_nm,
                 ..
             } => {
-                let outer = *radius + *thickness * 0.5;
-                min_x = min_x.min(*x - outer);
-                max_x = max_x.max(*x + outer);
-                min_y = min_y.min(*y - outer);
-                max_y = max_y.max(*y + outer);
+                let x = crate::parser::geometry::nm_to_f32(*x_nm);
+                let y = crate::parser::geometry::nm_to_f32(*y_nm);
+                let outer = crate::parser::geometry::nm_to_f32(*radius_nm)
+                    + crate::parser::geometry::nm_to_f32(*thickness_nm) * 0.5;
+                min_x = min_x.min(x - outer);
+                max_x = max_x.max(x + outer);
+                min_y = min_y.min(y - outer);
+                max_y = max_y.max(y + outer);
             }
             Primitive::Thermal {
-                x,
-                y,
-                outer_diameter,
+                x_nm,
+                y_nm,
+                outer_diameter_nm,
                 ..
             } => {
-                let radius = *outer_diameter * 0.5;
-                min_x = min_x.min(*x - radius);
-                max_x = max_x.max(*x + radius);
-                min_y = min_y.min(*y - radius);
-                max_y = max_y.max(*y + radius);
+                let x = crate::parser::geometry::nm_to_f32(*x_nm);
+                let y = crate::parser::geometry::nm_to_f32(*y_nm);
+                let radius = crate::parser::geometry::nm_to_f32(*outer_diameter_nm) * 0.5;
+                min_x = min_x.min(x - radius);
+                max_x = max_x.max(x + radius);
+                min_y = min_y.min(y - radius);
+                max_y = max_y.max(y + radius);
             }
             Primitive::Line {
-                start_x,
-                start_y,
-                end_x,
-                end_y,
-                width,
+                start_x_nm,
+                start_y_nm,
+                end_x_nm,
+                end_y_nm,
+                width_nm,
                 ..
             } => {
-                let radius = *width * 0.5;
-                min_x = min_x.min(start_x.min(*end_x) - radius);
-                max_x = max_x.max(start_x.max(*end_x) + radius);
-                min_y = min_y.min(start_y.min(*end_y) - radius);
-                max_y = max_y.max(start_y.max(*end_y) + radius);
+                let start_x = crate::parser::geometry::nm_to_f32(*start_x_nm);
+                let start_y = crate::parser::geometry::nm_to_f32(*start_y_nm);
+                let end_x = crate::parser::geometry::nm_to_f32(*end_x_nm);
+                let end_y = crate::parser::geometry::nm_to_f32(*end_y_nm);
+                let radius = crate::parser::geometry::nm_to_f32(*width_nm) * 0.5;
+                min_x = min_x.min(start_x.min(end_x) - radius);
+                max_x = max_x.max(start_x.max(end_x) + radius);
+                min_y = min_y.min(start_y.min(end_y) - radius);
+                max_y = max_y.max(start_y.max(end_y) + radius);
             }
-            Primitive::TriangleTemplateFlash { template, x, y, .. } => {
+            Primitive::TriangleTemplateFlash {
+                template,
+                x_nm,
+                y_nm,
+                ..
+            } => {
+                let x = crate::parser::geometry::nm_to_f32(*x_nm);
+                let y = crate::parser::geometry::nm_to_f32(*y_nm);
                 for point in template.chunks_exact(2) {
-                    let px = point[0] + *x;
-                    let py = point[1] + *y;
+                    let px = point[0] + x;
+                    let py = point[1] + y;
                     min_x = min_x.min(px);
                     max_x = max_x.max(px);
                     min_y = min_y.min(py);

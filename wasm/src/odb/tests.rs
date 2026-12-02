@@ -343,24 +343,42 @@ fn covers(aperture: &crate::parser::Aperture, x: f32, y: f32) -> bool {
     for primitive in &aperture.primitives {
         let (hit, exposure) = match primitive {
             Primitive::Circle {
-                x: cx,
-                y: cy,
-                radius,
+                x_nm,
+                y_nm,
+                radius_nm,
                 exposure,
-                hole_radius,
+                hole_nm,
                 ..
             } => {
+                let cx = crate::parser::geometry::nm_to_f32(*x_nm);
+                let cy = crate::parser::geometry::nm_to_f32(*y_nm);
+                let radius = crate::parser::geometry::nm_to_f32(*radius_nm);
+                let (_, _, hr_nm) = Primitive::hole_parts_nm(hole_nm.as_deref());
+                let hole_radius = crate::parser::geometry::nm_to_f32(hr_nm);
                 let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
-                (d <= *radius && d >= *hole_radius, *exposure)
+                (d <= radius && d >= hole_radius, *exposure)
             }
             Primitive::Triangle {
-                vertices, exposure, ..
+                vertices_nm,
+                exposure,
+                ..
             } => {
-                let [a, b, c] = vertices;
+                let a = [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[0][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[0][1]),
+                ];
+                let b = [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[1][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[1][1]),
+                ];
+                let c = [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[2][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[2][1]),
+                ];
                 let sign = |p: [f32; 2], q: [f32; 2]| {
                     (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0])
                 };
-                let (s1, s2, s3) = (sign(*a, *b), sign(*b, *c), sign(*c, *a));
+                let (s1, s2, s3) = (sign(a, b), sign(b, c), sign(c, a));
                 let neg = s1 < 0.0 || s2 < 0.0 || s3 < 0.0;
                 let pos = s1 > 0.0 || s2 > 0.0 || s3 > 0.0;
                 (!(neg && pos), *exposure)

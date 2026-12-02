@@ -18,9 +18,9 @@ fn typed_array_length(len: usize) -> Result<u32, JsValue> {
     checked_u32_len(len, "a parsed geometry array").map_err(|message| JsValue::from_str(&message))
 }
 
-fn f32_array_to_js(values: &[f32]) -> Result<JsValue, JsValue> {
+fn f32_vec_into_js(values: Vec<f32>) -> Result<JsValue, JsValue> {
     let array = Float32Array::new_with_length(typed_array_length(values.len())?);
-    array.copy_from(values);
+    array.copy_from(&values);
     Ok(array.into())
 }
 
@@ -28,9 +28,9 @@ fn f32_array_from_js(value: &JsValue, key: &str) -> Result<Vec<f32>, JsValue> {
     Ok(Float32Array::new(&get_property(value, key)?).to_vec())
 }
 
-fn i32_array_to_js(values: &[i32]) -> Result<JsValue, JsValue> {
+fn i32_vec_into_js(values: Vec<i32>) -> Result<JsValue, JsValue> {
     let array = Int32Array::new_with_length(typed_array_length(values.len())?);
-    array.copy_from(values);
+    array.copy_from(&values);
     Ok(array.into())
 }
 
@@ -41,9 +41,9 @@ fn i32_array_from_js(value: &JsValue, key: &str) -> Result<Vec<i32>, JsValue> {
     }
 }
 
-fn u32_array_to_js(values: &[u32]) -> Result<JsValue, JsValue> {
+fn u32_vec_into_js(values: Vec<u32>) -> Result<JsValue, JsValue> {
     let array = Uint32Array::new_with_length(typed_array_length(values.len())?);
-    array.copy_from(values);
+    array.copy_from(&values);
     Ok(array.into())
 }
 
@@ -126,15 +126,15 @@ impl Triangles {
         self.hole_radius_nm = Vec::new();
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "vertices", &i32_array_to_js(&self.vertices_nm)?)?;
-        set_property(&object, "holeX", &i32_array_to_js(&self.hole_x_nm)?)?;
-        set_property(&object, "holeY", &i32_array_to_js(&self.hole_y_nm)?)?;
+        set_property(&object, "vertices", &i32_vec_into_js(self.vertices_nm)?)?;
+        set_property(&object, "holeX", &i32_vec_into_js(self.hole_x_nm)?)?;
+        set_property(&object, "holeY", &i32_vec_into_js(self.hole_y_nm)?)?;
         set_property(
             &object,
             "holeRadius",
-            &i32_array_to_js(&self.hole_radius_nm)?,
+            &i32_vec_into_js(self.hole_radius_nm)?,
         )?;
         Ok(object.into())
     }
@@ -192,11 +192,11 @@ impl TriangleTemplateInstances {
         self.instance_y_nm = Vec::new();
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "vertices", &f32_array_to_js(&self.vertices)?)?;
-        set_property(&object, "instanceX", &i32_array_to_js(&self.instance_x_nm)?)?;
-        set_property(&object, "instanceY", &i32_array_to_js(&self.instance_y_nm)?)?;
+        set_property(&object, "vertices", &f32_vec_into_js(self.vertices)?)?;
+        set_property(&object, "instanceX", &i32_vec_into_js(self.instance_x_nm)?)?;
+        set_property(&object, "instanceY", &i32_vec_into_js(self.instance_y_nm)?)?;
         Ok(object.into())
     }
 
@@ -264,13 +264,13 @@ impl Lines {
         self.width_nm = Vec::new();
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "startX", &i32_array_to_js(&self.start_x_nm)?)?;
-        set_property(&object, "startY", &i32_array_to_js(&self.start_y_nm)?)?;
-        set_property(&object, "endX", &i32_array_to_js(&self.end_x_nm)?)?;
-        set_property(&object, "endY", &i32_array_to_js(&self.end_y_nm)?)?;
-        set_property(&object, "width", &i32_array_to_js(&self.width_nm)?)?;
+        set_property(&object, "startX", &i32_vec_into_js(self.start_x_nm)?)?;
+        set_property(&object, "startY", &i32_vec_into_js(self.start_y_nm)?)?;
+        set_property(&object, "endX", &i32_vec_into_js(self.end_x_nm)?)?;
+        set_property(&object, "endY", &i32_vec_into_js(self.end_y_nm)?)?;
+        set_property(&object, "width", &i32_vec_into_js(self.width_nm)?)?;
         Ok(object.into())
     }
 
@@ -346,17 +346,17 @@ impl Circles {
         self.hole_radius_nm = Vec::new();
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "x", &i32_array_to_js(&self.x_nm)?)?;
-        set_property(&object, "y", &i32_array_to_js(&self.y_nm)?)?;
-        set_property(&object, "radius", &i32_array_to_js(&self.radius_nm)?)?;
-        set_property(&object, "holeX", &i32_array_to_js(&self.hole_x_nm)?)?;
-        set_property(&object, "holeY", &i32_array_to_js(&self.hole_y_nm)?)?;
+        set_property(&object, "x", &i32_vec_into_js(self.x_nm)?)?;
+        set_property(&object, "y", &i32_vec_into_js(self.y_nm)?)?;
+        set_property(&object, "radius", &i32_vec_into_js(self.radius_nm)?)?;
+        set_property(&object, "holeX", &i32_vec_into_js(self.hole_x_nm)?)?;
+        set_property(&object, "holeY", &i32_vec_into_js(self.hole_y_nm)?)?;
         set_property(
             &object,
             "holeRadius",
-            &i32_array_to_js(&self.hole_radius_nm)?,
+            &i32_vec_into_js(self.hole_radius_nm)?,
         )?;
         Ok(object.into())
     }
@@ -434,14 +434,14 @@ impl Arcs {
         self.thickness_nm = Vec::new();
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "x", &i32_array_to_js(&self.x_nm)?)?;
-        set_property(&object, "y", &i32_array_to_js(&self.y_nm)?)?;
-        set_property(&object, "radius", &i32_array_to_js(&self.radius_nm)?)?;
-        set_property(&object, "startAngle", &f32_array_to_js(&self.start_angle)?)?;
-        set_property(&object, "sweepAngle", &f32_array_to_js(&self.sweep_angle)?)?;
-        set_property(&object, "thickness", &i32_array_to_js(&self.thickness_nm)?)?;
+        set_property(&object, "x", &i32_vec_into_js(self.x_nm)?)?;
+        set_property(&object, "y", &i32_vec_into_js(self.y_nm)?)?;
+        set_property(&object, "radius", &i32_vec_into_js(self.radius_nm)?)?;
+        set_property(&object, "startAngle", &f32_vec_into_js(self.start_angle)?)?;
+        set_property(&object, "sweepAngle", &f32_vec_into_js(self.sweep_angle)?)?;
+        set_property(&object, "thickness", &i32_vec_into_js(self.thickness_nm)?)?;
         Ok(object.into())
     }
 
@@ -518,26 +518,26 @@ impl Thermals {
         self.rotation = Vec::new();
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
-        set_property(&object, "x", &i32_array_to_js(&self.x_nm)?)?;
-        set_property(&object, "y", &i32_array_to_js(&self.y_nm)?)?;
+        set_property(&object, "x", &i32_vec_into_js(self.x_nm)?)?;
+        set_property(&object, "y", &i32_vec_into_js(self.y_nm)?)?;
         set_property(
             &object,
             "outerDiameter",
-            &i32_array_to_js(&self.outer_diameter_nm)?,
+            &i32_vec_into_js(self.outer_diameter_nm)?,
         )?;
         set_property(
             &object,
             "innerDiameter",
-            &i32_array_to_js(&self.inner_diameter_nm)?,
+            &i32_vec_into_js(self.inner_diameter_nm)?,
         )?;
         set_property(
             &object,
             "gapThickness",
-            &i32_array_to_js(&self.gap_thickness_nm)?,
+            &i32_vec_into_js(self.gap_thickness_nm)?,
         )?;
-        set_property(&object, "rotation", &f32_array_to_js(&self.rotation)?)?;
+        set_property(&object, "rotation", &f32_vec_into_js(self.rotation)?)?;
         Ok(object.into())
     }
 
@@ -753,22 +753,22 @@ impl PathRegions {
         );
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
         set_property(
             &object,
             "wedgeVertices",
-            &i32_array_to_js(&self.wedge_vertices_nm)?,
+            &i32_vec_into_js(self.wedge_vertices_nm)?,
         )?;
         set_property(
             &object,
             "wedgeVertexOffsets",
-            &u32_array_to_js(&self.wedge_vertex_offsets)?,
+            &u32_vec_into_js(self.wedge_vertex_offsets)?,
         )?;
         set_property(
             &object,
             "sectorVertices",
-            &i32_array_to_js(&self.sector_vertices_nm)?,
+            &i32_vec_into_js(self.sector_vertices_nm)?,
         )?;
         set_property(
             &object,
@@ -778,17 +778,17 @@ impl PathRegions {
         set_property(
             &object,
             "sectorVertexOffsets",
-            &u32_array_to_js(&self.sector_vertex_offsets)?,
+            &u32_vec_into_js(self.sector_vertex_offsets)?,
         )?;
         set_property(
             &object,
             "coverVertices",
-            &i32_array_to_js(&self.cover_vertices_nm)?,
+            &i32_vec_into_js(self.cover_vertices_nm)?,
         )?;
         set_property(
             &object,
             "clearVertices",
-            &i32_array_to_js(&self.clear_vertices_nm)?,
+            &i32_vec_into_js(self.clear_vertices_nm)?,
         )?;
         Ok(object.into())
     }
@@ -1507,20 +1507,20 @@ impl GerberData {
         self.boundary.translate(dx as f32, dy as f32);
     }
 
-    pub(crate) fn to_js(&self) -> Result<JsValue, JsValue> {
+    pub(crate) fn into_js(self) -> Result<JsValue, JsValue> {
         let object = Object::new();
         let templates = Array::new();
-        for template in &self.triangle_templates {
-            templates.push(&template.to_js()?);
+        for template in self.triangle_templates {
+            templates.push(&template.into_js()?);
         }
 
-        set_property(&object, "triangles", &self.triangles.to_js()?)?;
+        set_property(&object, "triangles", &self.triangles.into_js()?)?;
         set_property(&object, "triangleTemplates", &templates.into())?;
-        set_property(&object, "lines", &self.lines.to_js()?)?;
-        set_property(&object, "circles", &self.circles.to_js()?)?;
-        set_property(&object, "arcs", &self.arcs.to_js()?)?;
-        set_property(&object, "thermals", &self.thermals.to_js()?)?;
-        set_property(&object, "pathRegions", &self.path_regions.to_js()?)?;
+        set_property(&object, "lines", &self.lines.into_js()?)?;
+        set_property(&object, "circles", &self.circles.into_js()?)?;
+        set_property(&object, "arcs", &self.arcs.into_js()?)?;
+        set_property(&object, "thermals", &self.thermals.into_js()?)?;
+        set_property(&object, "pathRegions", &self.path_regions.into_js()?)?;
         set_property(&object, "boundary", &self.boundary.to_js()?)?;
         set_property(&object, "isNegative", &JsValue::from_bool(self.is_negative))?;
         set_property(
@@ -1573,11 +1573,11 @@ impl GerberData {
     }
 }
 
-pub(crate) fn gerber_data_layers_to_js(layers: &[GerberData]) -> Result<JsValue, JsValue> {
+pub(crate) fn gerber_data_layers_into_js(layers: Vec<GerberData>) -> Result<JsValue, JsValue> {
     let object = Object::new();
     let sublayers = Array::new();
     for layer in layers {
-        sublayers.push(&layer.to_js()?);
+        sublayers.push(&layer.into_js()?);
     }
 
     set_property(&object, "sublayers", &sublayers.into())?;

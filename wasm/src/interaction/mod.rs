@@ -1007,69 +1007,67 @@ fn append_compact_primitive(
 ) {
     match primitive {
         Primitive::Triangle {
-            vertices,
+            vertices_nm,
             exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
+            hole_nm,
             ..
         } => {
+            let (hx_nm, hy_nm, hr_nm) = Primitive::hole_parts_nm(hole_nm.as_deref());
             primitive_types.push(0);
             primitive_data.extend_from_slice(&[
-                vertices[0][0],
-                vertices[0][1],
-                vertices[1][0],
-                vertices[1][1],
-                vertices[2][0],
-                vertices[2][1],
+                crate::parser::geometry::nm_to_f32(vertices_nm[0][0]),
+                crate::parser::geometry::nm_to_f32(vertices_nm[0][1]),
+                crate::parser::geometry::nm_to_f32(vertices_nm[1][0]),
+                crate::parser::geometry::nm_to_f32(vertices_nm[1][1]),
+                crate::parser::geometry::nm_to_f32(vertices_nm[2][0]),
+                crate::parser::geometry::nm_to_f32(vertices_nm[2][1]),
                 *exposure,
-                *hole_x,
-                *hole_y,
-                *hole_radius,
+                crate::parser::geometry::nm_to_f32(hx_nm),
+                crate::parser::geometry::nm_to_f32(hy_nm),
+                crate::parser::geometry::nm_to_f32(hr_nm),
             ]);
         }
         Primitive::Circle {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
+            hole_nm,
             ..
         } => {
+            let (hx_nm, hy_nm, hr_nm) = Primitive::hole_parts_nm(hole_nm.as_deref());
             primitive_types.push(1);
             primitive_data.extend_from_slice(&[
-                *x,
-                *y,
-                *radius,
+                crate::parser::geometry::nm_to_f32(*x_nm),
+                crate::parser::geometry::nm_to_f32(*y_nm),
+                crate::parser::geometry::nm_to_f32(*radius_nm),
                 *exposure,
-                *hole_x,
-                *hole_y,
-                *hole_radius,
+                crate::parser::geometry::nm_to_f32(hx_nm),
+                crate::parser::geometry::nm_to_f32(hy_nm),
+                crate::parser::geometry::nm_to_f32(hr_nm),
                 0.0,
                 0.0,
                 0.0,
             ]);
         }
         Primitive::Arc {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             start_angle,
             end_angle,
-            thickness,
+            thickness_nm,
             exposure,
             ..
         } => {
             primitive_types.push(2);
             primitive_data.extend_from_slice(&[
-                *x,
-                *y,
-                *radius,
+                crate::parser::geometry::nm_to_f32(*x_nm),
+                crate::parser::geometry::nm_to_f32(*y_nm),
+                crate::parser::geometry::nm_to_f32(*radius_nm),
                 *start_angle,
                 *end_angle,
-                *thickness,
+                crate::parser::geometry::nm_to_f32(*thickness_nm),
                 *exposure,
                 0.0,
                 0.0,
@@ -1077,22 +1075,22 @@ fn append_compact_primitive(
             ]);
         }
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
+            x_nm,
+            y_nm,
+            outer_diameter_nm,
+            inner_diameter_nm,
+            gap_thickness_nm,
             rotation,
             exposure,
             ..
         } => {
             primitive_types.push(3);
             primitive_data.extend_from_slice(&[
-                *x,
-                *y,
-                *outer_diameter,
-                *inner_diameter,
-                *gap_thickness,
+                crate::parser::geometry::nm_to_f32(*x_nm),
+                crate::parser::geometry::nm_to_f32(*y_nm),
+                crate::parser::geometry::nm_to_f32(*outer_diameter_nm),
+                crate::parser::geometry::nm_to_f32(*inner_diameter_nm),
+                crate::parser::geometry::nm_to_f32(*gap_thickness_nm),
                 *rotation,
                 *exposure,
                 0.0,
@@ -1100,12 +1098,17 @@ fn append_compact_primitive(
                 0.0,
             ]);
         }
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => {
+        Primitive::TriangleTemplateFlash {
+            template,
+            x_nm,
+            y_nm,
+            ..
+        } => {
             primitive_types.push(4);
             primitive_data.extend_from_slice(&[
                 templates.intern(template) as f32,
-                *x,
-                *y,
+                crate::parser::geometry::nm_to_f32(*x_nm),
+                crate::parser::geometry::nm_to_f32(*y_nm),
                 0.0,
                 0.0,
                 0.0,
@@ -1116,17 +1119,26 @@ fn append_compact_primitive(
             ]);
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
             exposure,
             ..
         } => {
             primitive_types.push(5);
             primitive_data.extend_from_slice(&[
-                *start_x, *start_y, *end_x, *end_y, *width, *exposure, 0.0, 0.0, 0.0, 0.0,
+                crate::parser::geometry::nm_to_f32(*start_x_nm),
+                crate::parser::geometry::nm_to_f32(*start_y_nm),
+                crate::parser::geometry::nm_to_f32(*end_x_nm),
+                crate::parser::geometry::nm_to_f32(*end_y_nm),
+                crate::parser::geometry::nm_to_f32(*width_nm),
+                *exposure,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
             ]);
         }
     }
@@ -1202,76 +1214,84 @@ fn primitive_to_storage(primitive: Primitive) -> FeaturePrimitiveStorage {
     match primitive {
         Primitive::Triangle { .. } => FeaturePrimitiveStorage::Triangle(Box::new(primitive)),
         Primitive::Circle {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
+            hole_nm,
             ..
-        } => FeaturePrimitiveStorage::Circle {
-            x,
-            y,
-            radius,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
-        },
+        } => {
+            let (hx_nm, hy_nm, hr_nm) = Primitive::hole_parts_nm(hole_nm.as_deref());
+            FeaturePrimitiveStorage::Circle {
+                x: crate::parser::geometry::nm_to_f32(x_nm),
+                y: crate::parser::geometry::nm_to_f32(y_nm),
+                radius: crate::parser::geometry::nm_to_f32(radius_nm),
+                exposure,
+                hole_x: crate::parser::geometry::nm_to_f32(hx_nm),
+                hole_y: crate::parser::geometry::nm_to_f32(hy_nm),
+                hole_radius: crate::parser::geometry::nm_to_f32(hr_nm),
+            }
+        }
         Primitive::Arc {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             start_angle,
             end_angle,
-            thickness,
+            thickness_nm,
             exposure,
             ..
         } => FeaturePrimitiveStorage::Arc {
-            x,
-            y,
-            radius,
+            x: crate::parser::geometry::nm_to_f32(x_nm),
+            y: crate::parser::geometry::nm_to_f32(y_nm),
+            radius: crate::parser::geometry::nm_to_f32(radius_nm),
             start_angle,
             end_angle,
-            thickness,
+            thickness: crate::parser::geometry::nm_to_f32(thickness_nm),
             exposure,
         },
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
+            x_nm,
+            y_nm,
+            outer_diameter_nm,
+            inner_diameter_nm,
+            gap_thickness_nm,
             rotation,
             exposure,
             ..
         } => FeaturePrimitiveStorage::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
+            x: crate::parser::geometry::nm_to_f32(x_nm),
+            y: crate::parser::geometry::nm_to_f32(y_nm),
+            outer_diameter: crate::parser::geometry::nm_to_f32(outer_diameter_nm),
+            inner_diameter: crate::parser::geometry::nm_to_f32(inner_diameter_nm),
+            gap_thickness: crate::parser::geometry::nm_to_f32(gap_thickness_nm),
             rotation,
             exposure,
         },
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => {
-            FeaturePrimitiveStorage::TriangleTemplateFlash { template, x, y }
-        }
+        Primitive::TriangleTemplateFlash {
+            template,
+            x_nm,
+            y_nm,
+            ..
+        } => FeaturePrimitiveStorage::TriangleTemplateFlash {
+            template,
+            x: crate::parser::geometry::nm_to_f32(x_nm),
+            y: crate::parser::geometry::nm_to_f32(y_nm),
+        },
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
             exposure,
             ..
         } => FeaturePrimitiveStorage::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x: crate::parser::geometry::nm_to_f32(start_x_nm),
+            start_y: crate::parser::geometry::nm_to_f32(start_y_nm),
+            end_x: crate::parser::geometry::nm_to_f32(end_x_nm),
+            end_y: crate::parser::geometry::nm_to_f32(end_y_nm),
+            width: crate::parser::geometry::nm_to_f32(width_nm),
             exposure,
         },
     }
@@ -1735,58 +1755,107 @@ fn include_primitive_bounds(
     max_y: &mut f32,
 ) {
     match primitive {
-        Primitive::Triangle { vertices, .. } => {
-            for vertex in vertices {
-                include_point_bounds(vertex[0], vertex[1], min_x, max_x, min_y, max_y);
+        Primitive::Triangle { vertices_nm, .. } => {
+            for vertex in vertices_nm {
+                include_point_bounds(
+                    crate::parser::geometry::nm_to_f32(vertex[0]),
+                    crate::parser::geometry::nm_to_f32(vertex[1]),
+                    min_x,
+                    max_x,
+                    min_y,
+                    max_y,
+                );
             }
         }
-        Primitive::Circle { x, y, radius, .. } => {
-            *min_x = min_x.min(*x - *radius);
-            *max_x = max_x.max(*x + *radius);
-            *min_y = min_y.min(*y - *radius);
-            *max_y = max_y.max(*y + *radius);
-        }
-        Primitive::Arc {
-            x,
-            y,
-            radius,
-            start_angle,
-            end_angle,
-            thickness,
+        Primitive::Circle {
+            x_nm,
+            y_nm,
+            radius_nm,
             ..
         } => {
-            let half_width = *thickness * 0.5;
+            let x = crate::parser::geometry::nm_to_f32(*x_nm);
+            let y = crate::parser::geometry::nm_to_f32(*y_nm);
+            let radius = crate::parser::geometry::nm_to_f32(*radius_nm);
+            *min_x = min_x.min(x - radius);
+            *max_x = max_x.max(x + radius);
+            *min_y = min_y.min(y - radius);
+            *max_y = max_y.max(y + radius);
+        }
+        Primitive::Arc {
+            x_nm,
+            y_nm,
+            radius_nm,
+            start_angle,
+            end_angle,
+            thickness_nm,
+            ..
+        } => {
+            let x = crate::parser::geometry::nm_to_f32(*x_nm);
+            let y = crate::parser::geometry::nm_to_f32(*y_nm);
+            let radius = crate::parser::geometry::nm_to_f32(*radius_nm);
+            let half_width = crate::parser::geometry::nm_to_f32(*thickness_nm) * 0.5;
             let sweep = *end_angle - *start_angle;
             for angle in arc_bounds_angles(*start_angle, sweep) {
-                let px = *x + angle.cos() * *radius;
-                let py = *y + angle.sin() * *radius;
+                let px = x + angle.cos() * radius;
+                let py = y + angle.sin() * radius;
                 include_circle_bounds(px, py, half_width, min_x, max_x, min_y, max_y);
             }
         }
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
+            x_nm,
+            y_nm,
+            outer_diameter_nm,
             ..
         } => {
-            include_circle_bounds(*x, *y, *outer_diameter * 0.5, min_x, max_x, min_y, max_y);
+            include_circle_bounds(
+                crate::parser::geometry::nm_to_f32(*x_nm),
+                crate::parser::geometry::nm_to_f32(*y_nm),
+                crate::parser::geometry::nm_to_f32(*outer_diameter_nm) * 0.5,
+                min_x,
+                max_x,
+                min_y,
+                max_y,
+            );
         }
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => {
+        Primitive::TriangleTemplateFlash {
+            template,
+            x_nm,
+            y_nm,
+            ..
+        } => {
+            let x = crate::parser::geometry::nm_to_f32(*x_nm);
+            let y = crate::parser::geometry::nm_to_f32(*y_nm);
             for point in template.chunks_exact(2) {
-                include_point_bounds(point[0] + *x, point[1] + *y, min_x, max_x, min_y, max_y);
+                include_point_bounds(point[0] + x, point[1] + y, min_x, max_x, min_y, max_y);
             }
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
             ..
         } => {
-            let radius = *width * 0.5;
-            include_circle_bounds(*start_x, *start_y, radius, min_x, max_x, min_y, max_y);
-            include_circle_bounds(*end_x, *end_y, radius, min_x, max_x, min_y, max_y);
+            let radius = crate::parser::geometry::nm_to_f32(*width_nm) * 0.5;
+            include_circle_bounds(
+                crate::parser::geometry::nm_to_f32(*start_x_nm),
+                crate::parser::geometry::nm_to_f32(*start_y_nm),
+                radius,
+                min_x,
+                max_x,
+                min_y,
+                max_y,
+            );
+            include_circle_bounds(
+                crate::parser::geometry::nm_to_f32(*end_x_nm),
+                crate::parser::geometry::nm_to_f32(*end_y_nm),
+                radius,
+                min_x,
+                max_x,
+                min_y,
+                max_y,
+            );
         }
     }
 }
@@ -1830,96 +1899,131 @@ fn bounds_contains(bounds: &Boundary, point: [f32; 2], tolerance: f32) -> bool {
 fn primitive_hit(primitive: &Primitive, point: [f32; 2], tolerance: f32) -> bool {
     match primitive {
         Primitive::Triangle {
-            vertices,
-            hole_x,
-            hole_y,
-            hole_radius,
+            vertices_nm,
+            hole_nm,
             ..
         } => {
-            if *hole_radius > 0.0 {
-                let dx = point[0] - *hole_x;
-                let dy = point[1] - *hole_y;
-                if dx * dx + dy * dy <= (*hole_radius + tolerance).powi(2) {
+            if let Some(&[hx_nm, hy_nm, hr_nm]) = hole_nm.as_deref() {
+                let dx = point[0] - crate::parser::geometry::nm_to_f32(hx_nm);
+                let dy = point[1] - crate::parser::geometry::nm_to_f32(hy_nm);
+                let hole_radius = crate::parser::geometry::nm_to_f32(hr_nm);
+                if dx * dx + dy * dy <= (hole_radius + tolerance).powi(2) {
                     return false;
                 }
             }
-            point_in_triangle(point, vertices) || triangle_edges_hit(point, vertices, tolerance)
+            let vertices = [
+                [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[0][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[0][1]),
+                ],
+                [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[1][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[1][1]),
+                ],
+                [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[2][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[2][1]),
+                ],
+            ];
+            point_in_triangle(point, &vertices) || triangle_edges_hit(point, &vertices, tolerance)
         }
         Primitive::Circle {
-            x,
-            y,
-            radius,
-            hole_x,
-            hole_y,
-            hole_radius,
+            x_nm,
+            y_nm,
+            radius_nm,
+            hole_nm,
             ..
         } => {
-            let dx = point[0] - *x;
-            let dy = point[1] - *y;
-            if dx * dx + dy * dy > (*radius + tolerance).powi(2) {
+            let dx = point[0] - crate::parser::geometry::nm_to_f32(*x_nm);
+            let dy = point[1] - crate::parser::geometry::nm_to_f32(*y_nm);
+            let radius = crate::parser::geometry::nm_to_f32(*radius_nm);
+            if dx * dx + dy * dy > (radius + tolerance).powi(2) {
                 return false;
             }
-            if *hole_radius > 0.0 {
-                let hx = point[0] - *hole_x;
-                let hy = point[1] - *hole_y;
-                if hx * hx + hy * hy <= (*hole_radius + tolerance).powi(2) {
+            if let Some(&[hx_nm, hy_nm, hr_nm]) = hole_nm.as_deref() {
+                let hx = point[0] - crate::parser::geometry::nm_to_f32(hx_nm);
+                let hy = point[1] - crate::parser::geometry::nm_to_f32(hy_nm);
+                let hole_radius = crate::parser::geometry::nm_to_f32(hr_nm);
+                if hx * hx + hy * hy <= (hole_radius + tolerance).powi(2) {
                     return false;
                 }
             }
             true
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
             ..
         } => {
-            distance_to_segment(point, [*start_x, *start_y], [*end_x, *end_y])
-                <= *width * 0.5 + tolerance
+            distance_to_segment(
+                point,
+                [
+                    crate::parser::geometry::nm_to_f32(*start_x_nm),
+                    crate::parser::geometry::nm_to_f32(*start_y_nm),
+                ],
+                [
+                    crate::parser::geometry::nm_to_f32(*end_x_nm),
+                    crate::parser::geometry::nm_to_f32(*end_y_nm),
+                ],
+            ) <= crate::parser::geometry::nm_to_f32(*width_nm) * 0.5 + tolerance
         }
         Primitive::Arc {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             start_angle,
             end_angle,
-            thickness,
+            thickness_nm,
             ..
         } => {
-            let angle = (point[1] - *y).atan2(point[0] - *x);
+            let x = crate::parser::geometry::nm_to_f32(*x_nm);
+            let y = crate::parser::geometry::nm_to_f32(*y_nm);
+            let radius = crate::parser::geometry::nm_to_f32(*radius_nm);
+            let thickness = crate::parser::geometry::nm_to_f32(*thickness_nm);
+            let angle = (point[1] - y).atan2(point[0] - x);
             let sweep = *end_angle - *start_angle;
             if !angle_in_sweep(angle, *start_angle, sweep) {
                 return false;
             }
-            let radial_distance =
-                ((point[0] - *x).powi(2) + (point[1] - *y).powi(2)).sqrt() - *radius;
-            radial_distance.abs() <= *thickness * 0.5 + tolerance
+            let radial_distance = ((point[0] - x).powi(2) + (point[1] - y).powi(2)).sqrt() - radius;
+            radial_distance.abs() <= thickness * 0.5 + tolerance
         }
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
+            x_nm,
+            y_nm,
+            outer_diameter_nm,
+            inner_diameter_nm,
+            gap_thickness_nm,
             rotation,
             ..
         } => thermal_hit(
             point,
-            [*x, *y],
-            *outer_diameter,
-            *inner_diameter,
-            *gap_thickness,
+            [
+                crate::parser::geometry::nm_to_f32(*x_nm),
+                crate::parser::geometry::nm_to_f32(*y_nm),
+            ],
+            crate::parser::geometry::nm_to_f32(*outer_diameter_nm),
+            crate::parser::geometry::nm_to_f32(*inner_diameter_nm),
+            crate::parser::geometry::nm_to_f32(*gap_thickness_nm),
             *rotation,
             tolerance,
         ),
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => {
+        Primitive::TriangleTemplateFlash {
+            template,
+            x_nm,
+            y_nm,
+            ..
+        } => {
+            let x = crate::parser::geometry::nm_to_f32(*x_nm);
+            let y = crate::parser::geometry::nm_to_f32(*y_nm);
             for triangle in template.chunks_exact(6) {
                 let vertices = [
-                    [triangle[0] + *x, triangle[1] + *y],
-                    [triangle[2] + *x, triangle[3] + *y],
-                    [triangle[4] + *x, triangle[5] + *y],
+                    [triangle[0] + x, triangle[1] + y],
+                    [triangle[2] + x, triangle[3] + y],
+                    [triangle[4] + x, triangle[5] + y],
                 ];
                 if point_in_triangle(point, &vertices)
                     || triangle_edges_hit(point, &vertices, tolerance)
@@ -1961,62 +2065,113 @@ fn path_regions_hit(path_regions: &PathRegions, point: [f32; 2], tolerance: f32)
 
 fn append_primitive_triangles(vertices: &mut Vec<f32>, primitive: &Primitive) {
     match primitive {
-        Primitive::Triangle { vertices: tri, .. } => {
-            push_triangle(vertices, tri[0], tri[1], tri[2]);
+        Primitive::Triangle { vertices_nm, .. } => {
+            push_triangle(
+                vertices,
+                [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[0][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[0][1]),
+                ],
+                [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[1][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[1][1]),
+                ],
+                [
+                    crate::parser::geometry::nm_to_f32(vertices_nm[2][0]),
+                    crate::parser::geometry::nm_to_f32(vertices_nm[2][1]),
+                ],
+            );
         }
-        Primitive::Circle { x, y, radius, .. } => {
-            append_circle(vertices, [*x, *y], *radius, CIRCLE_SEGMENTS);
+        Primitive::Circle {
+            x_nm,
+            y_nm,
+            radius_nm,
+            ..
+        } => {
+            append_circle(
+                vertices,
+                [
+                    crate::parser::geometry::nm_to_f32(*x_nm),
+                    crate::parser::geometry::nm_to_f32(*y_nm),
+                ],
+                crate::parser::geometry::nm_to_f32(*radius_nm),
+                CIRCLE_SEGMENTS,
+            );
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
             ..
         } => {
             append_capsule(
                 vertices,
-                [*start_x, *start_y],
-                [*end_x, *end_y],
-                *width * 0.5,
+                [
+                    crate::parser::geometry::nm_to_f32(*start_x_nm),
+                    crate::parser::geometry::nm_to_f32(*start_y_nm),
+                ],
+                [
+                    crate::parser::geometry::nm_to_f32(*end_x_nm),
+                    crate::parser::geometry::nm_to_f32(*end_y_nm),
+                ],
+                crate::parser::geometry::nm_to_f32(*width_nm) * 0.5,
             );
         }
         Primitive::Arc {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             start_angle,
             end_angle,
-            thickness,
+            thickness_nm,
             ..
         } => {
             append_arc(
                 vertices,
-                [*x, *y],
-                *radius,
+                [
+                    crate::parser::geometry::nm_to_f32(*x_nm),
+                    crate::parser::geometry::nm_to_f32(*y_nm),
+                ],
+                crate::parser::geometry::nm_to_f32(*radius_nm),
                 *start_angle,
                 *end_angle,
-                *thickness,
+                crate::parser::geometry::nm_to_f32(*thickness_nm),
             );
         }
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
+            x_nm,
+            y_nm,
+            outer_diameter_nm,
             ..
         } => {
-            append_circle(vertices, [*x, *y], *outer_diameter * 0.5, CIRCLE_SEGMENTS);
+            append_circle(
+                vertices,
+                [
+                    crate::parser::geometry::nm_to_f32(*x_nm),
+                    crate::parser::geometry::nm_to_f32(*y_nm),
+                ],
+                crate::parser::geometry::nm_to_f32(*outer_diameter_nm) * 0.5,
+                CIRCLE_SEGMENTS,
+            );
         }
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => {
+        Primitive::TriangleTemplateFlash {
+            template,
+            x_nm,
+            y_nm,
+            ..
+        } => {
+            let x = crate::parser::geometry::nm_to_f32(*x_nm);
+            let y = crate::parser::geometry::nm_to_f32(*y_nm);
             for triangle in template.chunks_exact(6) {
                 vertices.extend_from_slice(&[
-                    triangle[0] + *x,
-                    triangle[1] + *y,
-                    triangle[2] + *x,
-                    triangle[3] + *y,
-                    triangle[4] + *x,
-                    triangle[5] + *y,
+                    triangle[0] + x,
+                    triangle[1] + y,
+                    triangle[2] + x,
+                    triangle[3] + y,
+                    triangle[4] + x,
+                    triangle[5] + y,
                 ]);
             }
         }
@@ -2044,23 +2199,18 @@ fn append_primitive_coverage_batches(batches: &mut Vec<HighlightBatch>, primitiv
 
 fn append_primitive_clear_sub_batches(batches: &mut Vec<HighlightBatch>, primitive: &Primitive) {
     match primitive {
-        Primitive::Circle {
-            hole_x,
-            hole_y,
-            hole_radius,
-            ..
-        }
-        | Primitive::Triangle {
-            hole_x,
-            hole_y,
-            hole_radius,
-            ..
-        } if *hole_radius > 0.0 => {
+        Primitive::Circle { hole_nm, .. } | Primitive::Triangle { hole_nm, .. }
+            if hole_nm.is_some() =>
+        {
+            let (hx_nm, hy_nm, hr_nm) = Primitive::hole_parts_nm(hole_nm.as_deref());
             let mut clear_vertices = Vec::new();
             append_circle(
                 &mut clear_vertices,
-                [*hole_x, *hole_y],
-                *hole_radius,
+                [
+                    crate::parser::geometry::nm_to_f32(hx_nm),
+                    crate::parser::geometry::nm_to_f32(hy_nm),
+                ],
+                crate::parser::geometry::nm_to_f32(hr_nm),
                 CIRCLE_SEGMENTS,
             );
             append_highlight_batch(batches, clear_vertices, true);
@@ -2069,32 +2219,37 @@ fn append_primitive_clear_sub_batches(batches: &mut Vec<HighlightBatch>, primiti
     }
 
     if let Primitive::Thermal {
-        x,
-        y,
-        outer_diameter,
-        inner_diameter,
-        gap_thickness,
+        x_nm,
+        y_nm,
+        outer_diameter_nm,
+        inner_diameter_nm,
+        gap_thickness_nm,
         rotation,
         ..
     } = primitive
     {
-        if *inner_diameter > 0.0 {
+        let x = crate::parser::geometry::nm_to_f32(*x_nm);
+        let y = crate::parser::geometry::nm_to_f32(*y_nm);
+        let outer_diameter = crate::parser::geometry::nm_to_f32(*outer_diameter_nm);
+        let inner_diameter = crate::parser::geometry::nm_to_f32(*inner_diameter_nm);
+        let gap_thickness = crate::parser::geometry::nm_to_f32(*gap_thickness_nm);
+        if inner_diameter > 0.0 {
             let mut clear_vertices = Vec::new();
             append_circle(
                 &mut clear_vertices,
-                [*x, *y],
-                *inner_diameter * 0.5,
+                [x, y],
+                inner_diameter * 0.5,
                 CIRCLE_SEGMENTS,
             );
             append_highlight_batch(batches, clear_vertices, true);
         }
-        if *gap_thickness > 0.0 && *outer_diameter > 0.0 {
+        if gap_thickness > 0.0 && outer_diameter > 0.0 {
             let mut clear_vertices = Vec::new();
             append_thermal_gap_rectangles(
                 &mut clear_vertices,
-                [*x, *y],
-                *outer_diameter,
-                *gap_thickness,
+                [x, y],
+                outer_diameter,
+                gap_thickness,
                 *rotation,
             );
             append_highlight_batch(batches, clear_vertices, true);

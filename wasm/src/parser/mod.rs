@@ -298,13 +298,13 @@ impl PrimitiveBufferCounts {
         }
 
         match primitive {
-            Primitive::Triangle { hole_radius, .. } => {
+            Primitive::Triangle { hole_nm, .. } => {
                 self.triangles += 1;
-                self.has_triangle_holes |= *hole_radius != 0.0;
+                self.has_triangle_holes |= hole_nm.is_some();
             }
-            Primitive::Circle { hole_radius, .. } => {
+            Primitive::Circle { hole_nm, .. } => {
                 self.circles += 1;
-                self.has_circle_holes |= *hole_radius != 0.0;
+                self.has_circle_holes |= hole_nm.is_some();
             }
             Primitive::Arc { .. } => self.arcs += 1,
             Primitive::Thermal { .. } => self.thermals += 1,
@@ -344,8 +344,8 @@ impl SplitPrimitiveBufferCounts {
 
 fn primitive_has_hole(primitive: &Primitive) -> bool {
     match primitive {
-        Primitive::Triangle { hole_radius, .. } | Primitive::Circle { hole_radius, .. } => {
-            *hole_radius != 0.0
+        Primitive::Triangle { hole_nm, .. } | Primitive::Circle { hole_nm, .. } => {
+            hole_nm.is_some()
         }
         Primitive::Arc { .. }
         | Primitive::Thermal { .. }
@@ -356,92 +356,59 @@ fn primitive_has_hole(primitive: &Primitive) -> bool {
 
 const GEOMETRY_EPSILON: f32 = 1.0e-6;
 
-fn finite_point(x: f32, y: f32) -> bool {
-    x.is_finite() && y.is_finite()
-}
-
-fn has_positive_extent(value: f32) -> bool {
-    value.is_finite() && value > GEOMETRY_EPSILON
-}
-
-fn has_non_negative_extent(value: f32) -> bool {
-    value.is_finite() && value >= 0.0
-}
-
-fn points_are_distinct(start_x: f32, start_y: f32, end_x: f32, end_y: f32) -> bool {
-    let dx = end_x - start_x;
-    let dy = end_y - start_y;
-    dx.is_finite() && dy.is_finite() && dx * dx + dy * dy > GEOMETRY_EPSILON * GEOMETRY_EPSILON
-}
-
-fn triangle_has_area(vertices: &[[f32; 2]; 3]) -> bool {
-    if !vertices
-        .iter()
-        .all(|point| finite_point(point[0], point[1]))
-    {
-        return false;
-    }
-
-    let area2 = (vertices[1][0] - vertices[0][0]) * (vertices[2][1] - vertices[0][1])
-        - (vertices[2][0] - vertices[0][0]) * (vertices[1][1] - vertices[0][1]);
-    area2.is_finite() && area2.abs() > GEOMETRY_EPSILON * GEOMETRY_EPSILON
+fn triangle_nm_has_area(vertices_nm: &[[i64; 2]; 3]) -> bool {
+    let dx1 = (vertices_nm[1][0] - vertices_nm[0][0]) as f64;
+    let dy1 = (vertices_nm[1][1] - vertices_nm[0][1]) as f64;
+    let dx2 = (vertices_nm[2][0] - vertices_nm[0][0]) as f64;
+    let dy2 = (vertices_nm[2][1] - vertices_nm[0][1]) as f64;
+    let area2 = dx1 * dy2 - dx2 * dy1;
+    area2.abs() > 1.0
 }
 
 fn primitive_is_renderable(primitive: &Primitive) -> bool {
     match primitive {
-        Primitive::Triangle { vertices, .. } => triangle_has_area(vertices),
-        Primitive::Circle { x, y, radius, .. } => {
-            finite_point(*x, *y) && has_positive_extent(*radius)
-        }
+        Primitive::Triangle { vertices_nm, .. } => triangle_nm_has_area(vertices_nm),
+        Primitive::Circle { radius_nm, .. } => *radius_nm > 1,
         Primitive::Arc {
-            x,
-            y,
-            radius,
+            radius_nm,
             start_angle,
             end_angle,
-            thickness,
+            thickness_nm,
             ..
         } => {
-            finite_point(*x, *y)
-                && has_positive_extent(*radius)
-                && has_non_negative_extent(*thickness)
+            *radius_nm > 1
+                && *thickness_nm >= 0
                 && start_angle.is_finite()
                 && end_angle.is_finite()
                 && (*end_angle - *start_angle).abs() > GEOMETRY_EPSILON
         }
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
+            outer_diameter_nm,
+            inner_diameter_nm,
+            gap_thickness_nm,
             rotation,
             ..
         } => {
-            finite_point(*x, *y)
-                && has_positive_extent(*outer_diameter)
-                && inner_diameter.is_finite()
-                && *inner_diameter >= 0.0
-                && *inner_diameter < *outer_diameter
-                && gap_thickness.is_finite()
-                && *gap_thickness >= 0.0
+            *outer_diameter_nm > 1
+                && *inner_diameter_nm >= 0
+                && *inner_diameter_nm < *outer_diameter_nm
+                && *gap_thickness_nm >= 0
                 && rotation.is_finite()
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
             ..
         } => {
-            finite_point(*start_x, *start_y)
-                && finite_point(*end_x, *end_y)
-                && has_non_negative_extent(*width)
-                && points_are_distinct(*start_x, *start_y, *end_x, *end_y)
+            let dx = (end_x_nm - start_x_nm) as f64;
+            let dy = (end_y_nm - start_y_nm) as f64;
+            *width_nm >= 0 && (dx * dx + dy * dy) > 1.0
         }
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => {
-            finite_point(*x, *y) && template.len() >= 6 && template.len().is_multiple_of(6)
+        Primitive::TriangleTemplateFlash { template, .. } => {
+            template.len() >= 6 && template.len().is_multiple_of(6)
         }
     }
 }
@@ -710,9 +677,7 @@ impl PrimitiveOutputBuffers {
         match primitive {
             Primitive::Triangle {
                 vertices_nm,
-                hole_x_nm,
-                hole_y_nm,
-                hole_radius_nm,
+                hole_nm,
                 ..
             } => {
                 for vertex_nm in vertices_nm {
@@ -723,6 +688,8 @@ impl PrimitiveOutputBuffers {
                 }
 
                 if self.has_triangle_holes {
+                    let (hole_x_nm, hole_y_nm, hole_radius_nm) =
+                        Primitive::hole_parts_nm(hole_nm.as_deref());
                     let hx = to_rel_i32(hole_x_nm, origin_nm[0])?;
                     let hy = to_rel_i32(hole_y_nm, origin_nm[1])?;
                     let hr = to_dim_i32(hole_radius_nm)?;
@@ -737,15 +704,15 @@ impl PrimitiveOutputBuffers {
                 x_nm,
                 y_nm,
                 radius_nm,
-                hole_x_nm,
-                hole_y_nm,
-                hole_radius_nm,
+                hole_nm,
                 ..
             } => {
                 self.circles_x_nm.push(to_rel_i32(x_nm, origin_nm[0])?);
                 self.circles_y_nm.push(to_rel_i32(y_nm, origin_nm[1])?);
                 self.circles_radius_nm.push(to_dim_i32(radius_nm)?);
                 if self.has_circle_holes {
+                    let (hole_x_nm, hole_y_nm, hole_radius_nm) =
+                        Primitive::hole_parts_nm(hole_nm.as_deref());
                     self.circles_hole_x_nm
                         .push(to_rel_i32(hole_x_nm, origin_nm[0])?);
                     self.circles_hole_y_nm
@@ -1277,6 +1244,10 @@ impl GerberParser {
             total_bytes,
         );
 
+        // Release parser lookup tables before converting accumulated primitives
+        // into output render buffers to keep peak WASM memory lower.
+        let _ = take(&mut self.apertures);
+        let _ = take(&mut self.macros);
         self.finish_layers()
     }
 
@@ -1438,29 +1409,25 @@ fn compute_layer_origin_nm(polarity_layers: &[PolarityLayer]) -> Result<[i64; 2]
             match primitive {
                 Primitive::Triangle {
                     vertices_nm,
-                    hole_x_nm,
-                    hole_y_nm,
-                    hole_radius_nm,
+                    hole_nm,
                     ..
                 } => {
                     for v in vertices_nm {
                         include_point(v[0], v[1]);
                     }
-                    if *hole_radius_nm > 0 {
-                        include_point(*hole_x_nm, *hole_y_nm);
+                    if let Some(&[hx, hy, _]) = hole_nm.as_deref() {
+                        include_point(hx, hy);
                     }
                 }
                 Primitive::Circle {
                     x_nm,
                     y_nm,
-                    hole_x_nm,
-                    hole_y_nm,
-                    hole_radius_nm,
+                    hole_nm,
                     ..
                 } => {
                     include_point(*x_nm, *y_nm);
-                    if *hole_radius_nm > 0 {
-                        include_point(*hole_x_nm, *hole_y_nm);
+                    if let Some(&[hx, hy, _]) = hole_nm.as_deref() {
+                        include_point(hx, hy);
                     }
                 }
                 Primitive::Arc { x_nm, y_nm, .. }
@@ -1532,7 +1499,7 @@ fn parse_command(
     collect_interactions: bool,
     collect_region_source_contours: bool,
 ) -> Result<(), JsValue> {
-    let line = if !line_ref.ends_with('%') {
+    let line: std::borrow::Cow<'_, str> = if !line_ref.ends_with('%') {
         let mut buffer = String::new();
         try_reserve_string(&mut buffer, line_ref.len(), "extended command buffer")?;
         buffer.push_str(line_ref);
@@ -1547,9 +1514,9 @@ fn parse_command(
             }
         }
 
-        buffer
+        std::borrow::Cow::Owned(buffer)
     } else {
-        line_ref.to_string()
+        std::borrow::Cow::Borrowed(line_ref)
     };
 
     if line.starts_with("%AM") {

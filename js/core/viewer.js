@@ -672,6 +672,7 @@ class GerberParseWorkerPool {
     workerCount,
     { wasmVariant = WASM_VARIANT_32, fallbackWasmVariant = null } = {},
   ) {
+    this.targetWorkerCount = workerCount;
     this.workers = [];
     this.idleWorkers = [];
     this.queue = [];
@@ -704,7 +705,7 @@ class GerberParseWorkerPool {
   }
 
   get size() {
-    return this.workers.length;
+    return this.workers.length || this.targetWorkerCount;
   }
 
   createWorker() {
@@ -862,11 +863,17 @@ class GerberParseWorkerPool {
     if (this.isDisposed) {
       return Promise.reject(new Error("Parse worker pool has been disposed"));
     }
-    if (this.workers.length === 0) {
-      return Promise.reject(
-        this.unavailableError ??
-          new ParseWorkerUnavailableError("No parse workers are available"),
-      );
+    if (this.unavailableError) {
+      return Promise.reject(this.unavailableError);
+    }
+    if (this.idleWorkers.length === 0 && this.workers.length < this.targetWorkerCount) {
+      try {
+        this.addIdleWorker();
+      } catch (error) {
+        if (this.workers.length === 0) {
+          return Promise.reject(new ParseWorkerUnavailableError(getErrorMessage(error)));
+        }
+      }
     }
 
     const id = this.nextTaskId++;
@@ -986,7 +993,7 @@ class GerberParseWorkerPool {
     worker.terminate();
     this.workers = this.workers.filter((item) => item !== worker);
 
-    if (this.isDisposed) {
+    if (this.isDisposed || this.queue.length === 0) {
       return;
     }
 

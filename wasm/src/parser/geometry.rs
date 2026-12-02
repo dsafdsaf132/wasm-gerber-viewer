@@ -281,85 +281,82 @@ fn try_reserve_values<T>(
     })
 }
 
-/// Basic primitive shape - created directly by parser
+/// Basic primitive shape - created directly by parser.
+/// Coordinates and linear dimensions are stored solely in `i64` nanometers to
+/// keep memory usage compact (half the size of dual f32+i64 storage) while
+/// preserving 1 nm precision.
 #[derive(Clone, Debug)]
 pub enum Primitive {
     Triangle {
-        vertices: [[f32; 2]; 3], // Changed from Vec to fixed array
-        exposure: f32,           // 1.0 = positive, 0.0 = negative
-        hole_x: f32,             // Hole center X (relative to triangle)
-        hole_y: f32,             // Hole center Y (relative to triangle)
-        hole_radius: f32,        // Hole radius (0.0 = no hole)
         vertices_nm: [[i64; 2]; 3],
-        hole_x_nm: i64,
-        hole_y_nm: i64,
-        hole_radius_nm: i64,
+        /// `[hole_x_nm, hole_y_nm, hole_radius_nm]` when `hole_radius_nm > 0`.
+        hole_nm: Option<Box<[i64; 3]>>,
+        exposure: f32, // 1.0 = positive, 0.0 = negative
     },
     Circle {
-        x: f32,
-        y: f32,
-        radius: f32,
-        exposure: f32,    // 1.0 = positive, 0.0 = negative
-        hole_x: f32,      // Hole center X (absolute position)
-        hole_y: f32,      // Hole center Y (absolute position)
-        hole_radius: f32, // Hole radius (0.0 = no hole)
         x_nm: i64,
         y_nm: i64,
         radius_nm: i64,
-        hole_x_nm: i64,
-        hole_y_nm: i64,
-        hole_radius_nm: i64,
+        /// `[hole_x_nm, hole_y_nm, hole_radius_nm]` when `hole_radius_nm > 0`.
+        hole_nm: Option<Box<[i64; 3]>>,
+        exposure: f32, // 1.0 = positive, 0.0 = negative
     },
     Arc {
-        x: f32,
-        y: f32,
-        radius: f32,
-        start_angle: f32,
-        end_angle: f32,
-        thickness: f32,
-        exposure: f32, // 1.0 = positive, 0.0 = negative
         x_nm: i64,
         y_nm: i64,
         radius_nm: i64,
         thickness_nm: i64,
+        start_angle: f32,
+        end_angle: f32,
+        exposure: f32, // 1.0 = positive, 0.0 = negative
     },
     Thermal {
-        x: f32,
-        y: f32,
-        outer_diameter: f32,
-        inner_diameter: f32,
-        gap_thickness: f32,
-        rotation: f32,
-        exposure: f32, // 1.0 = positive, 0.0 = negative
         x_nm: i64,
         y_nm: i64,
         outer_diameter_nm: i64,
         inner_diameter_nm: i64,
         gap_thickness_nm: i64,
+        rotation: f32,
+        exposure: f32, // 1.0 = positive, 0.0 = negative
     },
     TriangleTemplateFlash {
         template: Rc<Vec<f32>>,
-        x: f32,
-        y: f32,
         x_nm: i64,
         y_nm: i64,
     },
     Line {
-        start_x: f32,
-        start_y: f32,
-        end_x: f32,
-        end_y: f32,
-        width: f32,
-        exposure: f32,
         start_x_nm: i64,
         start_y_nm: i64,
         end_x_nm: i64,
         end_y_nm: i64,
         width_nm: i64,
+        exposure: f32,
     },
 }
 
+#[inline]
+pub fn nm_to_f32(nm: i64) -> f32 {
+    (nm as f64 * 1e-6) as f32
+}
+
+#[inline]
+fn box_hole_nm(hole_x_nm: i64, hole_y_nm: i64, hole_radius_nm: i64) -> Option<Box<[i64; 3]>> {
+    if hole_radius_nm > 0 {
+        Some(Box::new([hole_x_nm, hole_y_nm, hole_radius_nm]))
+    } else {
+        None
+    }
+}
+
 impl Primitive {
+    #[inline]
+    pub fn hole_parts_nm(hole_nm: Option<&[i64; 3]>) -> (i64, i64, i64) {
+        match hole_nm {
+            Some(&[hx, hy, hr]) => (hx, hy, hr),
+            None => (0, 0, 0),
+        }
+    }
+
     pub fn new_triangle(
         vertices: [[f32; 2]; 3],
         exposure: f32,
@@ -367,12 +364,10 @@ impl Primitive {
         hole_y: f32,
         hole_radius: f32,
     ) -> Self {
+        let hole_x_nm = (hole_x as f64 * 1_000_000.0).round() as i64;
+        let hole_y_nm = (hole_y as f64 * 1_000_000.0).round() as i64;
+        let hole_radius_nm = (hole_radius as f64 * 1_000_000.0).round() as i64;
         Primitive::Triangle {
-            vertices,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
             vertices_nm: [
                 [
                     (vertices[0][0] as f64 * 1_000_000.0).round() as i64,
@@ -387,34 +382,28 @@ impl Primitive {
                     (vertices[2][1] as f64 * 1_000_000.0).round() as i64,
                 ],
             ],
-            hole_x_nm: (hole_x as f64 * 1_000_000.0).round() as i64,
-            hole_y_nm: (hole_y as f64 * 1_000_000.0).round() as i64,
-            hole_radius_nm: (hole_radius as f64 * 1_000_000.0).round() as i64,
+            hole_nm: box_hole_nm(hole_x_nm, hole_y_nm, hole_radius_nm),
+            exposure,
         }
     }
 
     #[allow(dead_code)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new_triangle_with_nm(
-        vertices: [[f32; 2]; 3],
+        _vertices: [[f32; 2]; 3],
         exposure: f32,
-        hole_x: f32,
-        hole_y: f32,
-        hole_radius: f32,
+        _hole_x: f32,
+        _hole_y: f32,
+        _hole_radius: f32,
         vertices_nm: [[i64; 2]; 3],
         hole_x_nm: i64,
         hole_y_nm: i64,
         hole_radius_nm: i64,
     ) -> Self {
         Primitive::Triangle {
-            vertices,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
             vertices_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            hole_nm: box_hole_nm(hole_x_nm, hole_y_nm, hole_radius_nm),
+            exposure,
         }
     }
 
@@ -427,32 +416,28 @@ impl Primitive {
         hole_y: f32,
         hole_radius: f32,
     ) -> Self {
+        let hole_x_nm = (hole_x as f64 * 1_000_000.0).round() as i64;
+        let hole_y_nm = (hole_y as f64 * 1_000_000.0).round() as i64;
+        let hole_radius_nm = (hole_radius as f64 * 1_000_000.0).round() as i64;
         Primitive::Circle {
-            x,
-            y,
-            radius,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
             x_nm: (x as f64 * 1_000_000.0).round() as i64,
             y_nm: (y as f64 * 1_000_000.0).round() as i64,
             radius_nm: (radius as f64 * 1_000_000.0).round() as i64,
-            hole_x_nm: (hole_x as f64 * 1_000_000.0).round() as i64,
-            hole_y_nm: (hole_y as f64 * 1_000_000.0).round() as i64,
-            hole_radius_nm: (hole_radius as f64 * 1_000_000.0).round() as i64,
+            hole_nm: box_hole_nm(hole_x_nm, hole_y_nm, hole_radius_nm),
+            exposure,
         }
     }
 
     #[allow(dead_code)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new_circle_with_nm(
-        x: f32,
-        y: f32,
-        radius: f32,
+        _x: f32,
+        _y: f32,
+        _radius: f32,
         exposure: f32,
-        hole_x: f32,
-        hole_y: f32,
-        hole_radius: f32,
+        _hole_x: f32,
+        _hole_y: f32,
+        _hole_radius: f32,
         x_nm: i64,
         y_nm: i64,
         radius_nm: i64,
@@ -461,19 +446,11 @@ impl Primitive {
         hole_radius_nm: i64,
     ) -> Self {
         Primitive::Circle {
-            x,
-            y,
-            radius,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
             x_nm,
             y_nm,
             radius_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            hole_nm: box_hole_nm(hole_x_nm, hole_y_nm, hole_radius_nm),
+            exposure,
         }
     }
 
@@ -487,28 +464,25 @@ impl Primitive {
         exposure: f32,
     ) -> Self {
         Primitive::Arc {
-            x,
-            y,
-            radius,
-            start_angle,
-            end_angle,
-            thickness,
-            exposure,
             x_nm: (x as f64 * 1_000_000.0).round() as i64,
             y_nm: (y as f64 * 1_000_000.0).round() as i64,
             radius_nm: (radius as f64 * 1_000_000.0).round() as i64,
             thickness_nm: (thickness as f64 * 1_000_000.0).round() as i64,
+            start_angle,
+            end_angle,
+            exposure,
         }
     }
 
     #[allow(dead_code)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new_arc_with_nm(
-        x: f32,
-        y: f32,
-        radius: f32,
+        _x: f32,
+        _y: f32,
+        _radius: f32,
         start_angle: f32,
         end_angle: f32,
-        thickness: f32,
+        _thickness: f32,
         exposure: f32,
         x_nm: i64,
         y_nm: i64,
@@ -516,17 +490,13 @@ impl Primitive {
         thickness_nm: i64,
     ) -> Self {
         Primitive::Arc {
-            x,
-            y,
-            radius,
-            start_angle,
-            end_angle,
-            thickness,
-            exposure,
             x_nm,
             y_nm,
             radius_nm,
             thickness_nm,
+            start_angle,
+            end_angle,
+            exposure,
         }
     }
 
@@ -540,28 +510,24 @@ impl Primitive {
         exposure: f32,
     ) -> Self {
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
-            rotation,
-            exposure,
             x_nm: (x as f64 * 1_000_000.0).round() as i64,
             y_nm: (y as f64 * 1_000_000.0).round() as i64,
             outer_diameter_nm: (outer_diameter as f64 * 1_000_000.0).round() as i64,
             inner_diameter_nm: (inner_diameter as f64 * 1_000_000.0).round() as i64,
             gap_thickness_nm: (gap_thickness as f64 * 1_000_000.0).round() as i64,
+            rotation,
+            exposure,
         }
     }
 
     #[allow(dead_code)]
+    #[allow(clippy::too_many_arguments)]
     pub fn new_thermal_with_nm(
-        x: f32,
-        y: f32,
-        outer_diameter: f32,
-        inner_diameter: f32,
-        gap_thickness: f32,
+        _x: f32,
+        _y: f32,
+        _outer_diameter: f32,
+        _inner_diameter: f32,
+        _gap_thickness: f32,
         rotation: f32,
         exposure: f32,
         x_nm: i64,
@@ -571,18 +537,13 @@ impl Primitive {
         gap_thickness_nm: i64,
     ) -> Self {
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
-            rotation,
-            exposure,
             x_nm,
             y_nm,
             outer_diameter_nm,
             inner_diameter_nm,
             gap_thickness_nm,
+            rotation,
+            exposure,
         }
     }
 
@@ -595,26 +556,22 @@ impl Primitive {
         exposure: f32,
     ) -> Self {
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
-            exposure,
             start_x_nm: (start_x as f64 * 1_000_000.0).round() as i64,
             start_y_nm: (start_y as f64 * 1_000_000.0).round() as i64,
             end_x_nm: (end_x as f64 * 1_000_000.0).round() as i64,
             end_y_nm: (end_y as f64 * 1_000_000.0).round() as i64,
             width_nm: (width as f64 * 1_000_000.0).round() as i64,
+            exposure,
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new_line_with_nm(
-        start_x: f32,
-        start_y: f32,
-        end_x: f32,
-        end_y: f32,
-        width: f32,
+        _start_x: f32,
+        _start_y: f32,
+        _end_x: f32,
+        _end_y: f32,
+        _width: f32,
         exposure: f32,
         start_x_nm: i64,
         start_y_nm: i64,
@@ -623,24 +580,17 @@ impl Primitive {
         width_nm: i64,
     ) -> Self {
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
-            exposure,
             start_x_nm,
             start_y_nm,
             end_x_nm,
             end_y_nm,
             width_nm,
+            exposure,
         }
     }
     pub fn new_triangle_template_flash(template: Rc<Vec<f32>>, x: f32, y: f32) -> Self {
         Primitive::TriangleTemplateFlash {
             template,
-            x,
-            y,
             x_nm: (x as f64 * 1_000_000.0).round() as i64,
             y_nm: (y as f64 * 1_000_000.0).round() as i64,
         }
@@ -649,15 +599,13 @@ impl Primitive {
     #[allow(dead_code)]
     pub fn new_triangle_template_flash_with_nm(
         template: Rc<Vec<f32>>,
-        x: f32,
-        y: f32,
+        _x: f32,
+        _y: f32,
         x_nm: i64,
         y_nm: i64,
     ) -> Self {
         Primitive::TriangleTemplateFlash {
             template,
-            x,
-            y,
             x_nm,
             y_nm,
         }
@@ -694,85 +642,49 @@ pub fn scale_primitive(primitive: &mut Primitive, scale: f32) {
 
     match primitive {
         Primitive::Circle {
-            x,
-            y,
-            radius,
-            hole_x,
-            hole_y,
-            hole_radius,
             x_nm,
             y_nm,
             radius_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            hole_nm,
             ..
         } => {
-            *x *= scale;
-            *y *= scale;
-            *radius *= scale;
-            *hole_x *= scale;
-            *hole_y *= scale;
-            *hole_radius *= scale;
             *x_nm = (*x_nm as f64 * scale as f64).round() as i64;
             *y_nm = (*y_nm as f64 * scale as f64).round() as i64;
             *radius_nm = (*radius_nm as f64 * scale as f64).round() as i64;
-            *hole_x_nm = (*hole_x_nm as f64 * scale as f64).round() as i64;
-            *hole_y_nm = (*hole_y_nm as f64 * scale as f64).round() as i64;
-            *hole_radius_nm = (*hole_radius_nm as f64 * scale as f64).round() as i64;
+            if let Some(hole) = hole_nm.as_deref_mut() {
+                hole[0] = (hole[0] as f64 * scale as f64).round() as i64;
+                hole[1] = (hole[1] as f64 * scale as f64).round() as i64;
+                hole[2] = (hole[2] as f64 * scale as f64).round() as i64;
+            }
         }
         Primitive::Triangle {
-            vertices,
-            hole_x,
-            hole_y,
-            hole_radius,
             vertices_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            hole_nm,
             ..
         } => {
-            for vertex in vertices.iter_mut() {
-                vertex[0] *= scale;
-                vertex[1] *= scale;
-            }
-            *hole_x *= scale;
-            *hole_y *= scale;
-            *hole_radius *= scale;
             for vertex_nm in vertices_nm.iter_mut() {
                 vertex_nm[0] = (vertex_nm[0] as f64 * scale as f64).round() as i64;
                 vertex_nm[1] = (vertex_nm[1] as f64 * scale as f64).round() as i64;
             }
-            *hole_x_nm = (*hole_x_nm as f64 * scale as f64).round() as i64;
-            *hole_y_nm = (*hole_y_nm as f64 * scale as f64).round() as i64;
-            *hole_radius_nm = (*hole_radius_nm as f64 * scale as f64).round() as i64;
+            if let Some(hole) = hole_nm.as_deref_mut() {
+                hole[0] = (hole[0] as f64 * scale as f64).round() as i64;
+                hole[1] = (hole[1] as f64 * scale as f64).round() as i64;
+                hole[2] = (hole[2] as f64 * scale as f64).round() as i64;
+            }
         }
         Primitive::Arc {
-            x,
-            y,
-            radius,
-            thickness,
             x_nm,
             y_nm,
             radius_nm,
             thickness_nm,
             ..
         } => {
-            *x *= scale;
-            *y *= scale;
-            *radius *= scale;
-            *thickness *= scale;
             *x_nm = (*x_nm as f64 * scale as f64).round() as i64;
             *y_nm = (*y_nm as f64 * scale as f64).round() as i64;
             *radius_nm = (*radius_nm as f64 * scale as f64).round() as i64;
             *thickness_nm = (*thickness_nm as f64 * scale as f64).round() as i64;
         }
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
             x_nm,
             y_nm,
             outer_diameter_nm,
@@ -780,11 +692,6 @@ pub fn scale_primitive(primitive: &mut Primitive, scale: f32) {
             gap_thickness_nm,
             ..
         } => {
-            *x *= scale;
-            *y *= scale;
-            *outer_diameter *= scale;
-            *inner_diameter *= scale;
-            *gap_thickness *= scale;
             *x_nm = (*x_nm as f64 * scale as f64).round() as i64;
             *y_nm = (*y_nm as f64 * scale as f64).round() as i64;
             *outer_diameter_nm = (*outer_diameter_nm as f64 * scale as f64).round() as i64;
@@ -793,25 +700,16 @@ pub fn scale_primitive(primitive: &mut Primitive, scale: f32) {
         }
         Primitive::TriangleTemplateFlash {
             template,
-            x,
-            y,
             x_nm,
             y_nm,
         } => {
             for value in Rc::make_mut(template).iter_mut() {
                 *value *= scale;
             }
-            *x *= scale;
-            *y *= scale;
             *x_nm = (*x_nm as f64 * scale as f64).round() as i64;
             *y_nm = (*y_nm as f64 * scale as f64).round() as i64;
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
             start_x_nm,
             start_y_nm,
             end_x_nm,
@@ -819,11 +717,6 @@ pub fn scale_primitive(primitive: &mut Primitive, scale: f32) {
             width_nm,
             ..
         } => {
-            *start_x *= scale;
-            *start_y *= scale;
-            *end_x *= scale;
-            *end_y *= scale;
-            *width *= scale;
             *start_x_nm = (*start_x_nm as f64 * scale as f64).round() as i64;
             *start_y_nm = (*start_y_nm as f64 * scale as f64).round() as i64;
             *end_x_nm = (*end_x_nm as f64 * scale as f64).round() as i64;
@@ -850,46 +743,29 @@ pub fn mirror_primitive(primitive: &mut Primitive, mirror_x: bool, mirror_y: boo
 
     match primitive {
         Primitive::Circle {
-            x,
-            y,
-            hole_x,
-            hole_y,
             x_nm,
             y_nm,
-            hole_x_nm,
-            hole_y_nm,
+            hole_nm,
             ..
         } => {
             if mirror_x {
-                *x = -*x;
-                *hole_x = -*hole_x;
                 *x_nm = x_nm.saturating_neg();
-                *hole_x_nm = hole_x_nm.saturating_neg();
+                if let Some(hole) = hole_nm.as_deref_mut() {
+                    hole[0] = hole[0].saturating_neg();
+                }
             }
             if mirror_y {
-                *y = -*y;
-                *hole_y = -*hole_y;
                 *y_nm = y_nm.saturating_neg();
-                *hole_y_nm = hole_y_nm.saturating_neg();
+                if let Some(hole) = hole_nm.as_deref_mut() {
+                    hole[1] = hole[1].saturating_neg();
+                }
             }
         }
         Primitive::Triangle {
-            vertices,
-            hole_x,
-            hole_y,
             vertices_nm,
-            hole_x_nm,
-            hole_y_nm,
+            hole_nm,
             ..
         } => {
-            for vertex in vertices.iter_mut() {
-                if mirror_x {
-                    vertex[0] = -vertex[0];
-                }
-                if mirror_y {
-                    vertex[1] = -vertex[1];
-                }
-            }
             for vertex_nm in vertices_nm.iter_mut() {
                 if mirror_x {
                     vertex_nm[0] = vertex_nm[0].saturating_neg();
@@ -898,22 +774,19 @@ pub fn mirror_primitive(primitive: &mut Primitive, mirror_x: bool, mirror_y: boo
                     vertex_nm[1] = vertex_nm[1].saturating_neg();
                 }
             }
-            if mirror_x {
-                *hole_x = -*hole_x;
-                *hole_x_nm = hole_x_nm.saturating_neg();
-            }
-            if mirror_y {
-                *hole_y = -*hole_y;
-                *hole_y_nm = hole_y_nm.saturating_neg();
+            if let Some(hole) = hole_nm.as_deref_mut() {
+                if mirror_x {
+                    hole[0] = hole[0].saturating_neg();
+                }
+                if mirror_y {
+                    hole[1] = hole[1].saturating_neg();
+                }
             }
             if mirror_x ^ mirror_y {
-                vertices.swap(1, 2);
                 vertices_nm.swap(1, 2);
             }
         }
         Primitive::Arc {
-            x,
-            y,
             start_angle,
             end_angle,
             x_nm,
@@ -921,38 +794,30 @@ pub fn mirror_primitive(primitive: &mut Primitive, mirror_x: bool, mirror_y: boo
             ..
         } => {
             if mirror_x {
-                *x = -*x;
                 *x_nm = x_nm.saturating_neg();
             }
             if mirror_y {
-                *y = -*y;
                 *y_nm = y_nm.saturating_neg();
             }
             mirror_angle(start_angle);
             mirror_angle(end_angle);
         }
         Primitive::Thermal {
-            x,
-            y,
             x_nm,
             y_nm,
             rotation,
             ..
         } => {
             if mirror_x {
-                *x = -*x;
                 *x_nm = x_nm.saturating_neg();
             }
             if mirror_y {
-                *y = -*y;
                 *y_nm = y_nm.saturating_neg();
             }
             mirror_angle(rotation);
         }
         Primitive::TriangleTemplateFlash {
             template,
-            x,
-            y,
             x_nm,
             y_nm,
         } => {
@@ -966,19 +831,13 @@ pub fn mirror_primitive(primitive: &mut Primitive, mirror_x: bool, mirror_y: boo
                 }
             }
             if mirror_x {
-                *x = -*x;
                 *x_nm = x_nm.saturating_neg();
             }
             if mirror_y {
-                *y = -*y;
                 *y_nm = y_nm.saturating_neg();
             }
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
             start_x_nm,
             start_y_nm,
             end_x_nm,
@@ -986,14 +845,10 @@ pub fn mirror_primitive(primitive: &mut Primitive, mirror_x: bool, mirror_y: boo
             ..
         } => {
             if mirror_x {
-                *start_x = -*start_x;
-                *end_x = -*end_x;
                 *start_x_nm = start_x_nm.saturating_neg();
                 *end_x_nm = end_x_nm.saturating_neg();
             }
             if mirror_y {
-                *start_y = -*start_y;
-                *end_y = -*end_y;
                 *start_y_nm = start_y_nm.saturating_neg();
                 *end_y_nm = end_y_nm.saturating_neg();
             }
@@ -1013,76 +868,45 @@ pub fn rotate_primitive(primitive: &mut Primitive, angle: f32) {
 
     match primitive {
         Primitive::Circle {
-            x,
-            y,
-            hole_x,
-            hole_y,
             x_nm,
             y_nm,
-            hole_x_nm,
-            hole_y_nm,
+            hole_nm,
             ..
         } => {
-            let mut center = [*x, *y];
-            rotate_point(&mut center, angle, 0.0, 0.0);
-            *x = center[0];
-            *y = center[1];
-
-            let mut hole = [*hole_x, *hole_y];
-            rotate_point(&mut hole, angle, 0.0, 0.0);
-            *hole_x = hole[0];
-            *hole_y = hole[1];
-
             let mut center_nm = [*x_nm, *y_nm];
             rotate_point_i64(&mut center_nm, angle, 0, 0);
             *x_nm = center_nm[0];
             *y_nm = center_nm[1];
 
-            let mut hole_nm = [*hole_x_nm, *hole_y_nm];
-            rotate_point_i64(&mut hole_nm, angle, 0, 0);
-            *hole_x_nm = hole_nm[0];
-            *hole_y_nm = hole_nm[1];
+            if let Some(hole) = hole_nm.as_deref_mut() {
+                let mut h = [hole[0], hole[1]];
+                rotate_point_i64(&mut h, angle, 0, 0);
+                hole[0] = h[0];
+                hole[1] = h[1];
+            }
         }
         Primitive::Triangle {
-            vertices,
-            hole_x,
-            hole_y,
             vertices_nm,
-            hole_x_nm,
-            hole_y_nm,
+            hole_nm,
             ..
         } => {
-            for vertex in vertices.iter_mut() {
-                rotate_point(vertex, angle, 0.0, 0.0);
-            }
-
-            let mut hole = [*hole_x, *hole_y];
-            rotate_point(&mut hole, angle, 0.0, 0.0);
-            *hole_x = hole[0];
-            *hole_y = hole[1];
-
             for vertex_nm in vertices_nm.iter_mut() {
                 rotate_point_i64(vertex_nm, angle, 0, 0);
             }
-
-            let mut hole_nm = [*hole_x_nm, *hole_y_nm];
-            rotate_point_i64(&mut hole_nm, angle, 0, 0);
-            *hole_x_nm = hole_nm[0];
-            *hole_y_nm = hole_nm[1];
+            if let Some(hole) = hole_nm.as_deref_mut() {
+                let mut h = [hole[0], hole[1]];
+                rotate_point_i64(&mut h, angle, 0, 0);
+                hole[0] = h[0];
+                hole[1] = h[1];
+            }
         }
         Primitive::Arc {
-            x,
-            y,
             start_angle,
             end_angle,
             x_nm,
             y_nm,
             ..
         } => {
-            let mut center = [*x, *y];
-            rotate_point(&mut center, angle, 0.0, 0.0);
-            *x = center[0];
-            *y = center[1];
             rotate_angle(start_angle);
             rotate_angle(end_angle);
 
@@ -1092,17 +916,11 @@ pub fn rotate_primitive(primitive: &mut Primitive, angle: f32) {
             *y_nm = center_nm[1];
         }
         Primitive::Thermal {
-            x,
-            y,
             rotation,
             x_nm,
             y_nm,
             ..
         } => {
-            let mut center = [*x, *y];
-            rotate_point(&mut center, angle, 0.0, 0.0);
-            *x = center[0];
-            *y = center[1];
             rotate_angle(rotation);
 
             let mut center_nm = [*x_nm, *y_nm];
@@ -1112,8 +930,6 @@ pub fn rotate_primitive(primitive: &mut Primitive, angle: f32) {
         }
         Primitive::TriangleTemplateFlash {
             template,
-            x,
-            y,
             x_nm,
             y_nm,
         } => {
@@ -1124,10 +940,6 @@ pub fn rotate_primitive(primitive: &mut Primitive, angle: f32) {
                 point[0] = vertex[0];
                 point[1] = vertex[1];
             }
-            let mut center = [*x, *y];
-            rotate_point(&mut center, angle, 0.0, 0.0);
-            *x = center[0];
-            *y = center[1];
 
             let mut center_nm = [*x_nm, *y_nm];
             rotate_point_i64(&mut center_nm, angle, 0, 0);
@@ -1135,24 +947,12 @@ pub fn rotate_primitive(primitive: &mut Primitive, angle: f32) {
             *y_nm = center_nm[1];
         }
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
             start_x_nm,
             start_y_nm,
             end_x_nm,
             end_y_nm,
             ..
         } => {
-            let mut start = [*start_x, *start_y];
-            let mut end = [*end_x, *end_y];
-            rotate_point(&mut start, angle, 0.0, 0.0);
-            rotate_point(&mut end, angle, 0.0, 0.0);
-            *start_x = start[0];
-            *start_y = start[1];
-            *end_x = end[0];
-            *end_y = end[1];
             let mut start_nm = [*start_x_nm, *start_y_nm];
             let mut end_nm = [*end_x_nm, *end_y_nm];
             rotate_point_i64(&mut start_nm, angle, 0, 0);
@@ -1291,7 +1091,15 @@ pub fn line_to_triangles(
 /// Convert a primitive to a polygon (outer boundary as Vec<[f32; 2]>)
 pub fn primitive_to_polygon(primitive: &Primitive) -> Vec<[f32; 2]> {
     match primitive {
-        Primitive::Circle { x, y, radius, .. } => {
+        Primitive::Circle {
+            x_nm,
+            y_nm,
+            radius_nm,
+            ..
+        } => {
+            let x = nm_to_f32(*x_nm);
+            let y = nm_to_f32(*y_nm);
+            let radius = nm_to_f32(*radius_nm);
             // 36-sided polygon (10 degree increments)
             let segments = 36;
             let mut vertices = Vec::with_capacity(segments);
@@ -1302,19 +1110,26 @@ pub fn primitive_to_polygon(primitive: &Primitive) -> Vec<[f32; 2]> {
             vertices
         }
 
-        Primitive::Triangle { vertices, .. } => {
+        Primitive::Triangle { vertices_nm, .. } => {
             // Already a polygon
-            vertices.to_vec()
+            vec![
+                [nm_to_f32(vertices_nm[0][0]), nm_to_f32(vertices_nm[0][1])],
+                [nm_to_f32(vertices_nm[1][0]), nm_to_f32(vertices_nm[1][1])],
+                [nm_to_f32(vertices_nm[2][0]), nm_to_f32(vertices_nm[2][1])],
+            ]
         }
 
         Primitive::Arc {
-            x,
-            y,
-            radius,
+            x_nm,
+            y_nm,
+            radius_nm,
             start_angle,
             end_angle,
             ..
         } => {
+            let x = nm_to_f32(*x_nm);
+            let y = nm_to_f32(*y_nm);
+            let radius = nm_to_f32(*radius_nm);
             // Subdivide arc into 10-degree segments
             let start_rad = start_angle.to_radians();
             let end_rad = end_angle.to_radians();
@@ -1336,14 +1151,16 @@ pub fn primitive_to_polygon(primitive: &Primitive) -> Vec<[f32; 2]> {
         }
 
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
+            x_nm,
+            y_nm,
+            outer_diameter_nm,
             ..
         } => {
+            let x = nm_to_f32(*x_nm);
+            let y = nm_to_f32(*y_nm);
             // Convert thermal to polygon
             // For now, simplified to outer circle (can be refined later)
-            let outer_radius = outer_diameter / 2.0;
+            let outer_radius = nm_to_f32(*outer_diameter_nm) / 2.0;
             let segments = 36;
 
             let mut vertices = Vec::with_capacity(segments);
@@ -1356,18 +1173,32 @@ pub fn primitive_to_polygon(primitive: &Primitive) -> Vec<[f32; 2]> {
             }
             vertices
         }
-        Primitive::TriangleTemplateFlash { template, x, y, .. } => template
-            .chunks_exact(2)
-            .map(|point| [point[0] + *x, point[1] + *y])
-            .collect(),
-        Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
+        Primitive::TriangleTemplateFlash {
+            template,
+            x_nm,
+            y_nm,
             ..
         } => {
+            let x = nm_to_f32(*x_nm);
+            let y = nm_to_f32(*y_nm);
+            template
+                .chunks_exact(2)
+                .map(|point| [point[0] + x, point[1] + y])
+                .collect()
+        }
+        Primitive::Line {
+            start_x_nm,
+            start_y_nm,
+            end_x_nm,
+            end_y_nm,
+            width_nm,
+            ..
+        } => {
+            let start_x = nm_to_f32(*start_x_nm);
+            let start_y = nm_to_f32(*start_y_nm);
+            let end_x = nm_to_f32(*end_x_nm);
+            let end_y = nm_to_f32(*end_y_nm);
+            let width = nm_to_f32(*width_nm);
             let dx = end_x - start_x;
             let dy = end_y - start_y;
             let len = (dx * dx + dy * dy).sqrt();
@@ -1524,61 +1355,32 @@ pub fn offset_primitive_by(primitive: &Primitive, dx: f32, dy: f32) -> Primitive
 /// Offset a primitive by the given dx/dy and exact nanometer offsets dx_nm/dy_nm
 pub fn offset_primitive_by_nm(
     primitive: &Primitive,
-    dx: f32,
-    dy: f32,
+    _dx: f32,
+    _dy: f32,
     dx_nm: i64,
     dy_nm: i64,
 ) -> Primitive {
     match primitive {
         Primitive::Circle {
-            x,
-            y,
-            radius,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
             x_nm,
             y_nm,
             radius_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            hole_nm,
+            exposure,
         } => Primitive::Circle {
-            x: x + dx,
-            y: y + dy,
-            radius: *radius,
-            exposure: *exposure,
-            hole_x: hole_x + dx,
-            hole_y: hole_y + dy,
-            hole_radius: *hole_radius,
             x_nm: x_nm.saturating_add(dx_nm),
             y_nm: y_nm.saturating_add(dy_nm),
             radius_nm: *radius_nm,
-            hole_x_nm: hole_x_nm.saturating_add(dx_nm),
-            hole_y_nm: hole_y_nm.saturating_add(dy_nm),
-            hole_radius_nm: *hole_radius_nm,
+            hole_nm: hole_nm.as_deref().map(|&[hx, hy, hr]| {
+                Box::new([hx.saturating_add(dx_nm), hy.saturating_add(dy_nm), hr])
+            }),
+            exposure: *exposure,
         },
         Primitive::Triangle {
-            vertices,
-            exposure,
-            hole_x,
-            hole_y,
-            hole_radius,
             vertices_nm,
-            hole_x_nm,
-            hole_y_nm,
-            hole_radius_nm,
+            hole_nm,
+            exposure,
         } => Primitive::Triangle {
-            vertices: [
-                [vertices[0][0] + dx, vertices[0][1] + dy],
-                [vertices[1][0] + dx, vertices[1][1] + dy],
-                [vertices[2][0] + dx, vertices[2][1] + dy],
-            ],
-            exposure: *exposure,
-            hole_x: hole_x + dx,
-            hole_y: hole_y + dy,
-            hole_radius: *hole_radius,
             vertices_nm: [
                 [
                     vertices_nm[0][0].saturating_add(dx_nm),
@@ -1593,99 +1395,68 @@ pub fn offset_primitive_by_nm(
                     vertices_nm[2][1].saturating_add(dy_nm),
                 ],
             ],
-            hole_x_nm: hole_x_nm.saturating_add(dx_nm),
-            hole_y_nm: hole_y_nm.saturating_add(dy_nm),
-            hole_radius_nm: *hole_radius_nm,
+            hole_nm: hole_nm.as_deref().map(|&[hx, hy, hr]| {
+                Box::new([hx.saturating_add(dx_nm), hy.saturating_add(dy_nm), hr])
+            }),
+            exposure: *exposure,
         },
         Primitive::Arc {
-            x,
-            y,
-            radius,
-            start_angle,
-            end_angle,
-            thickness,
-            exposure,
             x_nm,
             y_nm,
             radius_nm,
             thickness_nm,
+            start_angle,
+            end_angle,
+            exposure,
         } => Primitive::Arc {
-            x: x + dx,
-            y: y + dy,
-            radius: *radius,
-            start_angle: *start_angle,
-            end_angle: *end_angle,
-            thickness: *thickness,
-            exposure: *exposure,
             x_nm: x_nm.saturating_add(dx_nm),
             y_nm: y_nm.saturating_add(dy_nm),
             radius_nm: *radius_nm,
             thickness_nm: *thickness_nm,
+            start_angle: *start_angle,
+            end_angle: *end_angle,
+            exposure: *exposure,
         },
         Primitive::Thermal {
-            x,
-            y,
-            outer_diameter,
-            inner_diameter,
-            gap_thickness,
-            rotation,
-            exposure,
             x_nm,
             y_nm,
             outer_diameter_nm,
             inner_diameter_nm,
             gap_thickness_nm,
+            rotation,
+            exposure,
         } => Primitive::Thermal {
-            x: x + dx,
-            y: y + dy,
-            outer_diameter: *outer_diameter,
-            inner_diameter: *inner_diameter,
-            gap_thickness: *gap_thickness,
-            rotation: *rotation,
-            exposure: *exposure,
             x_nm: x_nm.saturating_add(dx_nm),
             y_nm: y_nm.saturating_add(dy_nm),
             outer_diameter_nm: *outer_diameter_nm,
             inner_diameter_nm: *inner_diameter_nm,
             gap_thickness_nm: *gap_thickness_nm,
+            rotation: *rotation,
+            exposure: *exposure,
         },
         Primitive::TriangleTemplateFlash {
             template,
-            x,
-            y,
             x_nm,
             y_nm,
         } => Primitive::TriangleTemplateFlash {
             template: Rc::clone(template),
-            x: x + dx,
-            y: y + dy,
             x_nm: x_nm.saturating_add(dx_nm),
             y_nm: y_nm.saturating_add(dy_nm),
         },
         Primitive::Line {
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            width,
-            exposure,
             start_x_nm,
             start_y_nm,
             end_x_nm,
             end_y_nm,
             width_nm,
+            exposure,
         } => Primitive::Line {
-            start_x: start_x + dx,
-            start_y: start_y + dy,
-            end_x: end_x + dx,
-            end_y: end_y + dy,
-            width: *width,
-            exposure: *exposure,
             start_x_nm: start_x_nm.saturating_add(dx_nm),
             start_y_nm: start_y_nm.saturating_add(dy_nm),
             end_x_nm: end_x_nm.saturating_add(dx_nm),
             end_y_nm: end_y_nm.saturating_add(dy_nm),
             width_nm: *width_nm,
+            exposure: *exposure,
         },
     }
 }
@@ -1823,107 +1594,13 @@ fn flash_aperture_no_sr_with_nm(
             scale_primitive(&mut new_primitive, layer_scale);
             mirror_primitive(&mut new_primitive, mirror_x, mirror_y);
             rotate_primitive(&mut new_primitive, layer_rotation);
-            match &mut new_primitive {
-                Primitive::Circle {
-                    x: px,
-                    y: py,
-                    hole_x: hx,
-                    hole_y: hy,
-                    x_nm: px_nm,
-                    y_nm: py_nm,
-                    hole_x_nm: hx_nm,
-                    hole_y_nm: hy_nm,
-                    ..
-                } => {
-                    *px += x;
-                    *py += y;
-                    *hx += x;
-                    *hy += y;
-                    *px_nm = px_nm.saturating_add(dx_nm);
-                    *py_nm = py_nm.saturating_add(dy_nm);
-                    *hx_nm = hx_nm.saturating_add(dx_nm);
-                    *hy_nm = hy_nm.saturating_add(dy_nm);
-                }
-                Primitive::Triangle {
-                    vertices,
-                    hole_x,
-                    hole_y,
-                    vertices_nm,
-                    hole_x_nm,
-                    hole_y_nm,
-                    ..
-                } => {
-                    for vertex in vertices.iter_mut() {
-                        vertex[0] += x;
-                        vertex[1] += y;
-                    }
-                    *hole_x += x;
-                    *hole_y += y;
-                    for vertex_nm in vertices_nm.iter_mut() {
-                        vertex_nm[0] = vertex_nm[0].saturating_add(dx_nm);
-                        vertex_nm[1] = vertex_nm[1].saturating_add(dy_nm);
-                    }
-                    *hole_x_nm = hole_x_nm.saturating_add(dx_nm);
-                    *hole_y_nm = hole_y_nm.saturating_add(dy_nm);
-                }
-                Primitive::Arc {
-                    x: ax,
-                    y: ay,
-                    x_nm: ax_nm,
-                    y_nm: ay_nm,
-                    ..
-                } => {
-                    *ax += x;
-                    *ay += y;
-                    *ax_nm = ax_nm.saturating_add(dx_nm);
-                    *ay_nm = ay_nm.saturating_add(dy_nm);
-                }
-                Primitive::Thermal {
-                    x: tx,
-                    y: ty,
-                    x_nm: tx_nm,
-                    y_nm: ty_nm,
-                    ..
-                } => {
-                    *tx += x;
-                    *ty += y;
-                    *tx_nm = tx_nm.saturating_add(dx_nm);
-                    *ty_nm = ty_nm.saturating_add(dy_nm);
-                }
-                Primitive::TriangleTemplateFlash {
-                    x: tx,
-                    y: ty,
-                    x_nm: tx_nm,
-                    y_nm: ty_nm,
-                    ..
-                } => {
-                    *tx += x;
-                    *ty += y;
-                    *tx_nm = tx_nm.saturating_add(dx_nm);
-                    *ty_nm = ty_nm.saturating_add(dy_nm);
-                }
-                Primitive::Line {
-                    start_x,
-                    start_y,
-                    end_x,
-                    end_y,
-                    start_x_nm,
-                    start_y_nm,
-                    end_x_nm,
-                    end_y_nm,
-                    ..
-                } => {
-                    *start_x += x;
-                    *start_y += y;
-                    *end_x += x;
-                    *end_y += y;
-                    *start_x_nm = start_x_nm.saturating_add(dx_nm);
-                    *start_y_nm = start_y_nm.saturating_add(dy_nm);
-                    *end_x_nm = end_x_nm.saturating_add(dx_nm);
-                    *end_y_nm = end_y_nm.saturating_add(dy_nm);
-                }
-            }
-            primitives.push(new_primitive);
+            primitives.push(offset_primitive_by_nm(
+                &new_primitive,
+                0.0,
+                0.0,
+                dx_nm,
+                dy_nm,
+            ));
         }
     }
 
